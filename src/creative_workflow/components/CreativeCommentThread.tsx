@@ -231,7 +231,7 @@ export function CreativeCommentThread({
                           : 'rounded-tl-sm bg-muted text-card-foreground',
                       )}
                     >
-                      {c.body && <div className="whitespace-pre-wrap break-words">{c.body}</div>}
+                      {c.body && <div dir="auto" className="whitespace-pre-wrap break-words">{c.body}</div>}
                       {c.attachments.length > 0 && (
                         <ul className={cn('space-y-1', c.body && 'mt-1.5')}>
                           {c.attachments.map((a) => (
@@ -304,6 +304,7 @@ export function CreativeCommentThread({
             <Paperclip className="h-4 w-4" />
           </Button>
           <Textarea
+            dir="auto"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {

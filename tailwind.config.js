@@ -50,6 +50,7 @@ export default {
           DEFAULT: 'hsl(var(--warning))',
           foreground: 'hsl(var(--warning-foreground))',
         },
+        'brand-q37': 'hsl(var(--brand-q37) / <alpha-value>)',
         unit: 'hsl(var(--unit))',
         'org-root': 'hsl(var(--org-root))',
         qbc: {

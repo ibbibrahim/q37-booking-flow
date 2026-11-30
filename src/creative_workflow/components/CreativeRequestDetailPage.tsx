@@ -389,7 +389,7 @@ export function CreativeRequestDetailPage() {
                 <p className="text-xs font-semibold uppercase tracking-wider text-primary">
                   {CREATIVE_REQUEST_TYPE_LABEL[request.requestType] ?? request.requestType}
                 </p>
-                <h1 className="text-2xl font-bold text-card-foreground mt-1">{request.title}</h1>
+                <h1 dir="auto" className="text-2xl font-bold text-card-foreground mt-1">{request.title}</h1>
                 <p className="text-sm text-muted-foreground mt-1.5">
                   Created {formatRelativeTime(request.createdAt)} by {request.createdByName || 'Unknown'}
                   <span className="mx-1.5 text-muted-foreground/50">·</span>
@@ -398,8 +398,8 @@ export function CreativeRequestDetailPage() {
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                <StatTile icon={Calendar} label={scheduleLabelsFor(request.requestType).date} value={format(new Date(request.airDate), 'yyyy-MM-dd')} />
-                <StatTile icon={Clock} label={scheduleLabelsFor(request.requestType).time} value={request.airTime?.slice(0, 5)} />
+                <StatTile icon={Calendar} label={scheduleLabelsFor(request.requestType, typeData?.requestKind).date} value={format(new Date(request.airDate), 'yyyy-MM-dd')} />
+                <StatTile icon={Clock} label={scheduleLabelsFor(request.requestType, typeData?.requestKind).time} value={request.airTime?.slice(0, 5)} />
                 <StatTile icon={Flag} label="Priority" value={request.priority} />
                 <StatTile icon={User} label="Requester" value={request.createdByName || '—'} />
                 <StatTile icon={Building2} label="Department" value={departmentLabel} />
@@ -752,8 +752,13 @@ function TypeSpecificDetails({
             {d.requestKind === 'EventPackage' && (
               <>
                 <SpecRow label="Event Name" value={d.eventName} />
-                <SpecRow label="Package" value={d.packageItems?.join(' / ')} />
+                <SpecRow
+                  label="Package"
+                  value={d.packageItems?.map((i) => ((i as string) === 'Real Templates' ? 'Reel Templates' : i)).join(' / ')}
+                />
                 <SpecRow label="Platform" value={d.platform} />
+                {d.eventDriveLink && <SpecRow label="OneDrive Link" value={d.eventDriveLink} link />}
+                {d.eventNotes && <SpecRow label="Notes" value={d.eventNotes} emphasis />}
               </>
             )}
             {d.requestKind === 'DailyRequest' && (
@@ -867,7 +872,7 @@ function TypeSpecificDetails({
             <SubsectionList>
               {d.sections.map((s, i) => (
                 <Subsection key={i} index={i} title={s.title}>
-                  <p className="text-sm text-muted-foreground">{s.description}</p>
+                  <p dir="auto" className="text-sm text-muted-foreground">{s.description}</p>
                   {s.image && <ImageThumb label="Image" file={s.image} />}
                 </Subsection>
               ))}
@@ -894,7 +899,7 @@ function TypeSpecificDetails({
             <SubsectionList>
               {d.sections.map((s, i) => (
                 <Subsection key={i} index={i} title={s.personName}>
-                  <p className="text-sm text-muted-foreground">{s.personJobTitle}</p>
+                  <p dir="auto" className="text-sm text-muted-foreground">{s.personJobTitle}</p>
                 </Subsection>
               ))}
             </SubsectionList>
@@ -983,7 +988,7 @@ function SpecRow({
           {value}
         </a>
       ) : (
-        <span className={emphasis ? 'font-semibold text-card-foreground' : 'text-card-foreground'}>{value}</span>
+        <span dir="auto" className={emphasis ? 'font-semibold text-card-foreground' : 'text-card-foreground'}>{value}</span>
       )}
     </p>
   );
@@ -1007,7 +1012,7 @@ function Subsection({ index, title, children }: { index: number; title?: string;
         <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[11px] font-semibold text-primary">
           {index + 1}
         </span>
-        <p className="text-sm font-medium text-card-foreground">{title || `Item ${index + 1}`}</p>
+        <p dir="auto" className="text-sm font-medium text-card-foreground">{title || `Item ${index + 1}`}</p>
       </div>
       {children}
     </div>

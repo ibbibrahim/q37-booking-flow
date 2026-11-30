@@ -1,3 +1,5 @@
+import { format } from 'date-fns';
+import type { DateRange } from 'react-day-picker';
 import type { Tone } from '@/lib/tone';
 
 export const STATUS_TONES: Record<string, Tone> = {
@@ -15,13 +17,18 @@ export const PRIORITY_TONES: Record<string, Tone> = {
 export interface CreativeListFilterState {
   search: string;
   requestType: string;
+  dateRange: DateRange | undefined;
 }
 
 /** Filters shared by the table query and every board column, so the two views can't drift. */
-export function buildCreativeListFilters({ search, requestType }: CreativeListFilterState) {
+export function buildCreativeListFilters({ search, requestType, dateRange }: CreativeListFilterState) {
+  // A single picked day arrives as `from` only — treat it as a one-day range.
+  const rangeEnd = dateRange?.to ?? dateRange?.from;
   return {
     search,
     requestType: requestType === 'All' ? undefined : requestType,
+    airDateFrom: dateRange?.from ? format(dateRange.from, 'yyyy-MM-dd') : undefined,
+    airDateTo: rangeEnd ? format(rangeEnd, 'yyyy-MM-dd') : undefined,
   };
 }
 

@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { DateRange } from 'react-day-picker';
+import { DateRangePicker } from '@/components/DateRangePicker';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, Loader2, Plus, Search } from 'lucide-react';
@@ -53,6 +55,50 @@ const GRID_CLASS =
 const VIEW_MODE_STORAGE_KEY = 'creative-view-mode';
 type ViewMode = ViewToggleValue;
 
+const FILTERS_STORAGE_KEY = 'creative-request-list:filters:v1';
+
+interface PersistedFilters {
+  searchQuery: string;
+  status: string;
+  requestType: string;
+  dateFrom?: string;
+  dateTo?: string;
+}
+
+function parseIsoDateRange(fromIso?: string, toIso?: string): DateRange | undefined {
+  if (!fromIso && !toIso) return undefined;
+  return {
+    from: fromIso ? new Date(fromIso) : undefined,
+    to: toIso ? new Date(toIso) : undefined,
+  };
+}
+
+function loadPersistedFilters(): PersistedFilters {
+  const defaults: PersistedFilters = { searchQuery: '', status: 'All', requestType: 'All' };
+  try {
+    const raw = localStorage.getItem(FILTERS_STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Partial<PersistedFilters>;
+    return {
+      searchQuery: typeof parsed.searchQuery === 'string' ? parsed.searchQuery : '',
+      status: typeof parsed.status === 'string' ? parsed.status : 'All',
+      requestType: typeof parsed.requestType === 'string' ? parsed.requestType : 'All',
+      dateFrom: typeof parsed.dateFrom === 'string' ? parsed.dateFrom : undefined,
+      dateTo: typeof parsed.dateTo === 'string' ? parsed.dateTo : undefined,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+function persistFilters(f: PersistedFilters) {
+  try {
+    localStorage.setItem(FILTERS_STORAGE_KEY, JSON.stringify(f));
+  } catch {
+    // storage unavailable — filters just won't persist
+  }
+}
+
 export function CreativeRequestListPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -62,10 +108,18 @@ export function CreativeRequestListPage() {
 
   const { showToast } = useToast();
   const [exporting, setExporting] = useState(false);
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState('All');
-  const [requestType, setRequestType] = useState('All');
+  const persisted = useMemo(() => loadPersistedFilters(), []);
+  const [searchInput, setSearchInput] = useState(persisted.searchQuery);
+  const [search, setSearch] = useState(persisted.searchQuery);
+  const [status, setStatus] = useState(() => (STATUS_OPTIONS.includes(persisted.status) ? persisted.status : 'All'));
+  const [requestType, setRequestType] = useState(() =>
+    persisted.requestType === 'All' || (visibleTypes as string[]).includes(persisted.requestType)
+      ? persisted.requestType
+      : 'All'
+  );
+  const [dateRange, setDateRange] = useState<DateRange | undefined>(() =>
+    parseIsoDateRange(persisted.dateFrom, persisted.dateTo)
+  );
   const [page, setPage] = useState(() => getInitialPage(PAGINATION_STORAGE_KEY));
   const [pageSize, setPageSize] = useState(() => getInitialPageSize(PAGINATION_STORAGE_KEY, 10));
 
@@ -86,18 +140,37 @@ export function CreativeRequestListPage() {
     }
   };
 
+  const skipSearchPageReset = useRef(true);
   useEffect(() => {
-    const handle = setTimeout(() => {
-      setPage(1);
-      setSearch(searchInput);
-    }, 350);
+    const handle = setTimeout(() => setSearch(searchInput), 350);
     return () => clearTimeout(handle);
   }, [searchInput]);
 
-  const sharedFilters = useMemo(() => buildCreativeListFilters({ search, requestType }), [search, requestType]);
+  useEffect(() => {
+    if (skipSearchPageReset.current) {
+      skipSearchPageReset.current = false;
+      return;
+    }
+    setPage(1);
+  }, [search]);
+
+  useEffect(() => {
+    persistFilters({
+      searchQuery: searchInput,
+      status,
+      requestType,
+      dateFrom: dateRange?.from?.toISOString(),
+      dateTo: dateRange?.to?.toISOString(),
+    });
+  }, [searchInput, status, requestType, dateRange]);
+
+  const sharedFilters = useMemo(
+    () => buildCreativeListFilters({ search, requestType, dateRange }),
+    [search, requestType, dateRange]
+  );
 
   const { data, isLoading, isError } = useQuery({
-    queryKey: ['creative-requests', page, pageSize, search, status, requestType],
+    queryKey: ['creative-requests', page, pageSize, search, status, requestType, dateRange?.from, dateRange?.to],
     queryFn: () =>
       listCreativeRequests({
         ...sharedFilters,
@@ -208,6 +281,14 @@ export function CreativeRequestListPage() {
               ))}
             </SelectContent>
           </Select>
+          <DateRangePicker
+            value={dateRange}
+            onChange={(r) => {
+              setPage(1);
+              setDateRange(r);
+            }}
+            className="w-full"
+          />
         </div>
       </ListFilterBar>
 
@@ -273,7 +354,7 @@ export function CreativeRequestListPage() {
                       {r.id}
                     </TableCell>
                     <TableCell className="max-w-[360px] py-3">
-                      <p className="truncate font-medium text-card-foreground" title={r.title}>
+                      <p dir="auto" className="truncate font-medium text-card-foreground" title={r.title}>
                         {r.title}
                       </p>
                       {r.program && <p className="truncate text-xs text-muted-foreground">{r.program}</p>}

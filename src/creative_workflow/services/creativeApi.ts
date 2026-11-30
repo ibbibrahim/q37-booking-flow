@@ -33,6 +33,10 @@ export async function listCreativeRequests(opts: {
   search?: string;
   status?: string;
   requestType?: string;
+  /** yyyy-MM-dd */
+  airDateFrom?: string;
+  /** yyyy-MM-dd */
+  airDateTo?: string;
   mine?: boolean;
 }): Promise<CreativeListResult<CreativeRequestListItem>> {
   const { data } = await apiClient.get<RawSearchResult<CreativeRequestListItem>>('/api/creative/requests', {
@@ -42,6 +46,8 @@ export async function listCreativeRequests(opts: {
       search: opts.search?.trim() || undefined,
       status: opts.status || undefined,
       requestType: opts.requestType || undefined,
+      airDateFrom: opts.airDateFrom || undefined,
+      airDateTo: opts.airDateTo || undefined,
       mine: opts.mine || undefined,
     },
   });

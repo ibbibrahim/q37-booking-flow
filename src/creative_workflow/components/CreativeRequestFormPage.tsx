@@ -2,14 +2,15 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { isAxiosError } from 'axios';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, Archive, ArrowLeft, CalendarClock, Check, ChevronDown, FileText, Loader2, Plus, Search, Send, X } from 'lucide-react';
+import { AlertTriangle, Archive, ArrowLeft, CalendarClock, CalendarDays, Check, ChevronDown, Clapperboard, FileText, GalleryHorizontal, Loader2, PartyPopper, Plus, Search, Send, Type, X, type LucideIcon } from 'lucide-react';
+import { Tabs, TabsList, TabsTrigger, type TabsAccent } from '@/components/ui/tabs';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Card, CardContent } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { TimePicker } from '@/components/ui/time-picker';
-import { Textarea } from '@/components/ui/textarea';
+import { BidiInput, BidiTextarea } from './BidiTextField';
 import { Button } from '@/components/ui/button';
 import { CreativeDocumentUploadField } from './CreativeDocumentUploadField';
 import { CreativeScreenPicker } from './CreativeScreenPicker';
@@ -21,6 +22,7 @@ import {
   RepeaterEmpty,
   RepeaterItem,
   SegmentedControl,
+  PublishTargetPicker,
   TypeTiles,
   type SegmentedOption,
 } from './CreativeFormParts';
@@ -61,7 +63,7 @@ const PACKAGE_ITEMS: NonNullable<SocialMediaHeadlineData['packageItems']> = [
   'Headlines',
   'Carrousel',
   'Photo Gallery',
-  'Real Templates',
+  'Reel Templates',
 ];
 
 // Any authenticated creative-module role can see which request types THEY may create via
@@ -126,7 +128,7 @@ export function CreativeRequestFormPage() {
   const videoWallScreens = useMemo(() => screens.filter((s) => s.useForVideoWall), [screens]);
   const presentationScreens = useMemo(() => screens.filter((s) => s.useForPresentation), [screens]);
 
-  const labels = scheduleLabelsFor(requestType);
+  const labels = scheduleLabelsFor(requestType, smData.requestKind);
   const leadTimeHours = CREATIVE_LEAD_TIME_HOURS[requestType];
   const leadTimeWarning = useMemo(() => {
     if (!leadTimeHours || !airDate || !airTime) return null;
@@ -199,6 +201,9 @@ export function CreativeRequestFormPage() {
         if (!smData.eventName) next['sm.eventName'] = 'Event Name is required.';
         if (!smData.eventLogos || smData.eventLogos.length === 0) next['sm.eventLogos'] = 'At least one Event Logo is required.';
         if (!smData.platform) next['sm.platform'] = 'Platform is required.';
+        if (smData.eventDriveLink?.trim() && !isValidUrl(smData.eventDriveLink.trim())) {
+          next['sm.eventDriveLink'] = 'Enter a valid link starting with https://';
+        }
       }
       if (smData.requestKind === 'DailyRequest') {
         if (smData.selectType === 'Headline' || smData.selectType === 'Reel Cover') {
@@ -390,7 +395,7 @@ export function CreativeRequestFormPage() {
           </Field>
         )}
         <Field id="request-title" label="Request Title" required error={errors.title}>
-          <Input
+          <BidiInput
             id="request-title"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
@@ -727,6 +732,15 @@ const SOCIAL_SUBTYPE_OPTIONS: SegmentedOption<NonNullable<SocialMediaHeadlineDat
   { value: 'Reel Cover', label: 'Reel Cover' },
 ];
 
+const SOCIAL_SUBTYPE_META: Record<
+  NonNullable<SocialMediaHeadlineData['selectType']>,
+  { Icon: LucideIcon; accent: TabsAccent }
+> = {
+  Headline: { Icon: Type, accent: 'blue' },
+  Carrousel: { Icon: GalleryHorizontal, accent: 'violet' },
+  'Reel Cover': { Icon: Clapperboard, accent: 'rose' },
+};
+
 function SocialMediaHeadlineForm({
   data,
   onChange,
@@ -744,16 +758,21 @@ function SocialMediaHeadlineForm({
       description="A daily post or a full event package for the social channels."
     >
       <Field id="sm-request-kind" label="Request Kind" required bare>
-        <SegmentedControl
-          id="sm-request-kind"
-          ariaLabel="Request Kind"
+        <Tabs
           value={data.requestKind}
-          onChange={(v) => onChange({ ...data, requestKind: v as SocialMediaHeadlineData['requestKind'] })}
-          options={[
-            { value: 'DailyRequest', label: 'Daily Request' },
-            { value: 'EventPackage', label: 'Event Package' },
-          ]}
-        />
+          onValueChange={(v) => onChange({ ...data, requestKind: v as SocialMediaHeadlineData['requestKind'] })}
+        >
+          <TabsList id="sm-request-kind" aria-label="Request Kind" className="grid w-full grid-cols-2 h-11">
+            <TabsTrigger value="DailyRequest" accent="emerald" className="gap-2">
+              <CalendarDays className="h-4 w-4" aria-hidden="true" />
+              Daily Request
+            </TabsTrigger>
+            <TabsTrigger value="EventPackage" accent="amber" className="gap-2">
+              <PartyPopper className="h-4 w-4" aria-hidden="true" />
+              Event Package
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
       </Field>
 
       {data.requestKind === 'EventPackage' && (
@@ -793,7 +812,7 @@ function SocialMediaHeadlineForm({
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             <Field id="event-name" label="Event Name" required error={errors['sm.eventName']}>
-              <Input
+              <BidiInput
                 id="event-name"
                 value={data.eventName ?? ''}
                 onChange={(e) => onChange({ ...data, eventName: e.target.value })}
@@ -811,6 +830,29 @@ function SocialMediaHeadlineForm({
               />
             </Field>
           </div>
+          <Field id="event-drive-link" label="OneDrive Link" optional error={errors['sm.eventDriveLink']}>
+            <Input
+              id="event-drive-link"
+              type="url"
+              dir="ltr"
+              value={data.eventDriveLink ?? ''}
+              onChange={(e) => onChange({ ...data, eventDriveLink: e.target.value })}
+              placeholder="https://… folder with brand guide, references, sample photos"
+              className={errors['sm.eventDriveLink'] ? 'border-destructive' : ''}
+            />
+            <p className="mt-1.5 text-xs text-muted-foreground">
+              Make sure the folder is shared with the Graphics team.
+            </p>
+          </Field>
+          <Field id="event-notes" label="Notes" optional>
+            <BidiTextarea
+              id="event-notes"
+              value={data.eventNotes ?? ''}
+              onChange={(e) => onChange({ ...data, eventNotes: e.target.value })}
+              placeholder="Event dates and venue, languages, hashtag, style wishes, sizes and quantities…"
+              rows={4}
+            />
+          </Field>
           <PlatformField
             id="sm-platform-event"
             value={data.platform}
@@ -822,32 +864,39 @@ function SocialMediaHeadlineForm({
 
       {data.requestKind === 'DailyRequest' && (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            <Field id="daily-event-name" label="Event Name" optional>
-              <Input
-                id="daily-event-name"
-                value={data.dailyEventName ?? ''}
-                onChange={(e) => onChange({ ...data, dailyEventName: e.target.value })}
-                placeholder="Event or topic name"
-              />
-            </Field>
-            <Field id="sm-select-type" label="Social Subtype" bare>
-              <SegmentedControl
-                id="sm-select-type"
-                ariaLabel="Social Subtype"
-                value={data.selectType ?? 'Headline'}
-                options={SOCIAL_SUBTYPE_OPTIONS}
-                onChange={(v) =>
-                  onChange({
-                    ...data,
-                    selectType: v as SocialMediaHeadlineData['selectType'],
-                    // Carrousel: seed two slides so the editor opens ready to fill.
-                    sections: v === 'Carrousel' && (data.sections ?? []).length === 0 ? [{ content: '' }, { content: '' }] : data.sections,
-                  })
-                }
-              />
-            </Field>
-          </div>
+          <Field id="daily-event-name" label="Event Name" optional>
+            <BidiInput
+              id="daily-event-name"
+              value={data.dailyEventName ?? ''}
+              onChange={(e) => onChange({ ...data, dailyEventName: e.target.value })}
+              placeholder="Event or topic name"
+            />
+          </Field>
+          <Field id="sm-select-type" label="Social Subtype" bare>
+            <Tabs
+              value={data.selectType ?? 'Headline'}
+              onValueChange={(v) =>
+                onChange({
+                  ...data,
+                  selectType: v as SocialMediaHeadlineData['selectType'],
+                  // Carrousel: seed two slides so the editor opens ready to fill.
+                  sections: v === 'Carrousel' && (data.sections ?? []).length === 0 ? [{ content: '' }, { content: '' }] : data.sections,
+                })
+              }
+            >
+              <TabsList id="sm-select-type" aria-label="Social Subtype" className="grid w-full grid-cols-3 h-11">
+                {SOCIAL_SUBTYPE_OPTIONS.map((opt) => {
+                  const { Icon, accent } = SOCIAL_SUBTYPE_META[opt.value];
+                  return (
+                    <TabsTrigger key={opt.value} value={opt.value} accent={accent} className="gap-2">
+                      <Icon className="h-4 w-4" aria-hidden="true" />
+                      {opt.label}
+                    </TabsTrigger>
+                  );
+                })}
+              </TabsList>
+            </Tabs>
+          </Field>
 
           {data.selectType === 'Carrousel' && (
             <div className="space-y-6">
@@ -869,7 +918,7 @@ function SocialMediaHeadlineForm({
             <div className="space-y-6">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                 <Field id="sm-content" label="Content" required error={errors['sm.content']}>
-                  <Textarea
+                  <BidiTextarea
                     id="sm-content"
                     value={data.content ?? ''}
                     onChange={(e) => onChange({ ...data, content: e.target.value })}
@@ -918,20 +967,17 @@ function PlatformField({
   return (
     <div className="border-t border-border/60 pt-5">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        <Field id={id} label="Publish to" required error={error} bare>
-          <SegmentedControl
-            id={id}
-            ariaLabel="Publish to"
-            value={value}
-            invalid={!!error}
-            onChange={onChange}
-            options={[
-              { value: 'QBC', label: 'QBC' },
-              { value: 'QTV37', label: 'QTV37' },
-              { value: 'QBC & QTV37', label: 'QBC & QTV37' },
-            ]}
-          />
-        </Field>
+        <div className="md:col-span-2">
+          <Field id={id} label="Publish to" required error={error} bare>
+            <PublishTargetPicker
+              id={id}
+              ariaLabel="Publish to"
+              value={value}
+              invalid={!!error}
+              onChange={onChange}
+            />
+          </Field>
+        </div>
       </div>
     </div>
   );
@@ -1023,7 +1069,7 @@ function SectionListEditor({
             required
             error={errors[`sm.sections.${i}.content`]}
           >
-            <Textarea
+            <BidiTextarea
               id={`section-content-${i}`}
               value={s.content}
               onChange={(e) => updateAt(i, { content: e.target.value })}
@@ -1091,7 +1137,7 @@ function NewsHeadlineForm({
           error={errors['news.headlineText']}
           hint="This could be the same story headline — it will not go on air."
         >
-          <Textarea
+          <BidiTextarea
             id="news-headline-text"
             value={data.headlineText}
             onChange={(e) => onChange({ ...data, headlineText: e.target.value })}
@@ -1217,7 +1263,7 @@ function ProgramVideoWallForm({
                   required
                   error={errors[`pvw.slides.${i}.content`]}
                 >
-                  <Textarea
+                  <BidiTextarea
                     id={`pvw-slide-content-${i}`}
                     value={s.content}
                     onChange={(e) => updateSlide(i, { content: e.target.value })}
@@ -1324,7 +1370,7 @@ function VideoWallPresentationForm({
                   required
                   error={errors[`vwp.slides.${i}.content`]}
                 >
-                  <Textarea
+                  <BidiTextarea
                     id={`vwp-slide-content-${i}`}
                     value={s.content}
                     onChange={(e) => updateSlide(i, { content: e.target.value })}
@@ -1408,7 +1454,7 @@ function FillerForm({
         {data.sections.map((s, i) => (
           <RepeaterItem key={i} index={i} title="Section" onRemove={() => removeAt(i)}>
             <Field id={`filler-title-${i}`} label="Title" required error={errors[`filler.sections.${i}.title`]}>
-              <Input
+              <BidiInput
                 id={`filler-title-${i}`}
                 value={s.title}
                 onChange={(e) => updateAt(i, { title: e.target.value })}
@@ -1422,7 +1468,7 @@ function FillerForm({
                 required
                 error={errors[`filler.sections.${i}.description`]}
               >
-                <Textarea
+                <BidiTextarea
                   id={`filler-description-${i}`}
                   value={s.description}
                   onChange={(e) => updateAt(i, { description: e.target.value })}
@@ -1442,7 +1488,7 @@ function FillerForm({
         ))}
       </div>
       <Field id="filler-general-note" label="General Note" hint="Anything that applies to the whole request (optional)">
-        <Textarea
+        <BidiTextarea
           id="filler-general-note"
           value={data.generalNote ?? ''}
           onChange={(e) => onChange({ ...data, generalNote: e.target.value })}
@@ -1513,7 +1559,7 @@ function LowerThirdForm({
                 required
                 error={errors[`lt.sections.${i}.personName`]}
               >
-                <Input
+                <BidiInput
                   id={`lt-person-name-${i}`}
                   value={s.personName}
                   onChange={(e) => updateAt(i, { personName: e.target.value })}
@@ -1526,7 +1572,7 @@ function LowerThirdForm({
                 required
                 error={errors[`lt.sections.${i}.personJobTitle`]}
               >
-                <Input
+                <BidiInput
                   id={`lt-person-title-${i}`}
                   value={s.personJobTitle}
                   onChange={(e) => updateAt(i, { personJobTitle: e.target.value })}
@@ -1608,7 +1654,7 @@ function SpecialRequestForm({
         })}
       </div>
       <Field id="special-description" label="Description" required error={errors['special.description']}>
-        <Textarea
+        <BidiTextarea
           id="special-description"
           value={data.description}
           onChange={(e) => onChange({ ...data, description: e.target.value })}

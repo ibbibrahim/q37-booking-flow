@@ -86,7 +86,8 @@ export function creativePermissionsFor(roles: string[]) {
   const isAdmin = has('Admin');
   const isSocialMedia = has('SocialMedia');
   // News/Programs Producers are the existing 'Booking' role, not a separate one.
-  const isNewsProducer = has('Booking');
+  // SocialMedia takes precedence over Booking (mirrors the backend): Social+Booking is Social-only.
+  const isNewsProducer = has('Booking') && !has('SocialMedia');
   const isGraphicsTeam = has('GraphicsTeam');
   const isMotionGraphicsTeam = has('MotionGraphicsTeam');
   const hasAnyRole = isAdmin || isSocialMedia || isNewsProducer || isGraphicsTeam || isMotionGraphicsTeam;
@@ -142,17 +143,19 @@ export function visibleRequestTypesFor(roles: string[]): CreativeRequestType[] {
 
   const visible = new Set<CreativeRequestType>();
   if (roles.includes('SocialMedia')) visible.add(CREATIVE_REQUEST_TYPE.SocialMediaHeadline);
-  if (roles.includes('Booking')) BOOKING_CREATABLE_TYPES.forEach((t) => visible.add(t));
+  if (roles.includes('Booking') && !roles.includes('SocialMedia')) BOOKING_CREATABLE_TYPES.forEach((t) => visible.add(t));
   if (roles.includes('GraphicsTeam')) GRAPHICS_TEAM_REQUEST_TYPES.forEach((t) => visible.add(t));
   if (roles.includes('MotionGraphicsTeam')) MOTION_GRAPHICS_TEAM_REQUEST_TYPES.forEach((t) => visible.add(t));
   return Array.from(visible);
 }
 
-// Social Media posts are published, not aired — every other type is on-air graphics.
-export function scheduleLabelsFor(requestType?: string): { date: string; time: string } {
-  return requestType === CREATIVE_REQUEST_TYPE.SocialMediaHeadline
-    ? { date: 'Publish Date', time: 'Publish Time' }
-    : { date: 'Air Date', time: 'Air Time' };
+// Social Media posts are published, not aired — every other type is on-air graphics. An Event
+// Package is a template kit needed before the event starts, so its date is a deadline.
+export function scheduleLabelsFor(requestType?: string, requestKind?: string): { date: string; time: string } {
+  if (requestType !== CREATIVE_REQUEST_TYPE.SocialMediaHeadline) return { date: 'Air Date', time: 'Air Time' };
+  return requestKind === 'EventPackage'
+    ? { date: 'Needed By (Date)', time: 'Needed By (Time)' }
+    : { date: 'Publish Date', time: 'Publish Time' };
 }
 
 // --- Per-request-type dynamic field shapes (serialized to/from TypeSpecificData JSON) ---
@@ -172,9 +175,14 @@ export interface CreativeSection {
 export interface SocialMediaHeadlineData {
   requestKind: 'EventPackage' | 'DailyRequest';
   // Event Package fields
-  packageItems?: ('Headlines' | 'Carrousel' | 'Photo Gallery' | 'Real Templates')[];
+  // Older requests may still hold the misspelt 'Real Templates' — display maps it to 'Reel Templates'.
+  packageItems?: ('Headlines' | 'Carrousel' | 'Photo Gallery' | 'Reel Templates')[];
   eventLogos?: UploadedFileRef[];
   eventName?: string;
+  // Optional OneDrive/SharePoint folder with the requester's material (brand guide, references…).
+  eventDriveLink?: string;
+  // Optional free-text brief: event details, style wishes, languages, hashtag, quantities.
+  eventNotes?: string;
   // Daily Request fields
   dailyEventName?: string;
   selectType?: 'Carrousel' | 'Headline' | 'Reel Cover';

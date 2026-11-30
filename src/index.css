@@ -38,6 +38,7 @@
 
     --radius: 0.75rem;
 
+    --brand-q37: 231 38% 46%;
     --success: 142 76% 36%;
     --success-foreground: 0 0% 100%;
 
@@ -117,6 +118,7 @@
     --input: 235 14% 18%;
     --ring: 217 91% 60%;
 
+    --brand-q37: 231 50% 68%;
     --success: 142 70% 45%;
     --success-foreground: 0 0% 100%;
 
