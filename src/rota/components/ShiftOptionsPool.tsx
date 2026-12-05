@@ -35,7 +35,7 @@ export function ShiftOptionsPool({
           Drag to assign to employee cells
         </p>
       </CardHeader>
-      <CardContent className="flex-1 overflow-y-auto space-y-4 pt-0">
+      <CardContent className="flex flex-1 min-h-0 flex-col gap-4 overflow-y-auto pt-0">
         <div>
           <Label className="text-xs font-semibold text-muted-foreground mb-2 block">
             SHIFT TYPES
@@ -65,11 +65,11 @@ export function ShiftOptionsPool({
         </div>
 
         {!hideProgramNames && (
-          <div>
+          <div className="flex min-h-[8rem] flex-1 flex-col">
             <Label className="text-xs font-semibold text-muted-foreground mb-2 block">
               PROGRAM NAMES
             </Label>
-            <div className="space-y-1 max-h-64 overflow-y-auto">
+            <div className="min-h-0 flex-1 space-y-1 overflow-y-auto pr-1">
               {PREDEFINED_PROGRAMS.map((program, index) => (
                 <DraggableProgramChip key={program} programName={program} index={index} />
               ))}

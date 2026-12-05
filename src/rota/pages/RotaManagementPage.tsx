@@ -577,8 +577,11 @@ export function RotaManagementPage() {
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+    // lg+: fill the viewport so only the grid scrolls and the Shift Options panel
+    // stays in view. 80px = app header (BookingDashboard min-h-[79px] + 1px border),
+    // 3rem = <main>'s py-6. Below lg the panel is hidden and the page scrolls normally.
+    <div className="flex flex-col gap-4 lg:h-[calc(100dvh-80px-3rem)]">
+      <div className="flex shrink-0 flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-4">
           <WeekNavigator
             weekStart={selectedWeekStart}
@@ -675,8 +678,8 @@ export function RotaManagementPage() {
         onDragCancel={handleDragCancel}
         onDragEnd={handleDragEnd}
       >
-        <div className="flex gap-4">
-          <aside className="hidden lg:block shrink-0">
+        <div className="flex gap-4 lg:min-h-0 lg:flex-1">
+          <aside className="hidden lg:block shrink-0 lg:h-full">
             <ShiftOptionsPool
               onCustomClick={handleCustomClick}
               department={selectedDepartment}
@@ -685,8 +688,9 @@ export function RotaManagementPage() {
             />
           </aside>
 
-          <div className="flex-1 min-w-0">
+          <div className="flex-1 min-w-0 lg:h-full">
             <RotaCalendar
+              fillHeight
               week={week}
               department={selectedDepartment}
               employees={employees}

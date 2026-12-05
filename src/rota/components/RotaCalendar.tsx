@@ -23,6 +23,8 @@ export interface RotaCalendarProps {
   readOnly?: boolean;
   /** Sub-department header rows (e.g. Producing Team) can collapse their employee rows. */
   collapsibleSubTeams?: boolean;
+  /** Grid becomes its own scroll container filling its parent's height (header row stays pinned). */
+  fillHeight?: boolean;
   onAssign: (employeeId: number, date: Date, payload: RotaAssignPayload) => void;
   onRemove: (assignmentId: number) => void;
   onEdit: (assignment: RotaAssignment | null, employeeId: number, date: Date) => void;
@@ -37,30 +39,35 @@ export function RotaCalendar({
   isLoading,
   readOnly = false,
   collapsibleSubTeams = true,
+  fillHeight = false,
   onAssign,
   onRemove,
   onEdit,
 }: RotaCalendarProps) {
   if (isLoading || !department) {
     return (
-      <div className="overflow-x-auto rounded-lg border">
-        <Skeleton className="h-96 w-full" />
+      <div className={`overflow-x-auto rounded-lg border ${fillHeight ? 'h-full' : ''}`}>
+        <Skeleton className={fillHeight ? 'h-full w-full' : 'h-96 w-full'} />
       </div>
     );
   }
 
   const tableContent = (
-    <div className="overflow-x-auto rounded-lg border print:overflow-visible print:border">
+    <div
+      className={`rounded-lg border print:overflow-visible print:border ${
+        fillHeight ? 'h-full overflow-auto print:h-auto' : 'overflow-x-auto'
+      }`}
+    >
       <table className="w-full border-collapse print:table-fixed">
         <thead>
           <tr>
-            <th className="sticky left-0 z-10 bg-background border-b border-r px-4 py-3 text-left text-xs font-semibold uppercase text-muted-foreground">
+            <th className="sticky left-0 top-0 z-30 bg-background border-b border-r px-4 py-3 text-left text-xs font-semibold uppercase text-muted-foreground shadow-[inset_-1px_-1px_0_hsl(var(--border))] print:static print:shadow-none">
               Employee
             </th>
             {weekDates.map((date) => (
               <th
                 key={date.toISOString()}
-                className="border-b px-2 py-3 text-center text-xs font-semibold"
+                className="sticky top-0 z-20 bg-background border-b px-2 py-3 text-center text-xs font-semibold shadow-[inset_0_-1px_0_hsl(var(--border))] print:static print:shadow-none"
               >
                 <div>{DAY_NAMES[date.getDay()]}</div>
                 <div className="text-muted-foreground font-normal mt-0.5">

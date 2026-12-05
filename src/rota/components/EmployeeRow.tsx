@@ -25,7 +25,7 @@ export const EmployeeRow = memo(function EmployeeRow({
 }: EmployeeRowProps) {
   return (
     <tr className="print:break-inside-avoid">
-      <td className="px-4 py-2 border-r bg-muted/20 font-medium text-sm sticky left-0 bg-background print:bg-muted/30">
+      <td className="sticky left-0 z-10 px-4 py-2 border-r bg-background font-medium text-sm shadow-[inset_-1px_0_0_hsl(var(--border))] print:static print:shadow-none print:bg-muted/30">
         {employee.name}
       </td>
       {weekDates.map((date) => (
