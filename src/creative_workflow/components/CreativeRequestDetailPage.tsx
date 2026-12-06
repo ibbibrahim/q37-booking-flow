@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { isAxiosError } from 'axios';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Building2, Calendar, Check, Clock, Copy, FileText, Flag, FolderOpen, Image as ImageIcon, Info, Link2, LibraryBig, User, UserCheck } from 'lucide-react';
+import { ArrowLeft, Building2, Calendar, Check, Clock, Copy, FileText, Flag, FolderOpen, Image as ImageIcon, Info, Link2, LibraryBig, Pencil, RotateCcw, Trash2, Undo2, User, UserCheck, XCircle } from 'lucide-react';
 import type { ComponentType, ReactNode } from 'react';
 import { addMonths, format } from 'date-fns';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -27,16 +27,22 @@ import { useToast } from '../../contexts/ToastContext';
 import { formatFileSize } from '@/lib/formatFileSize';
 import {
   approveCreativeRequest,
+  cancelCreativeRequest,
   claimCreativeRequest,
   completeCreativeRequest,
+  deleteCreativeImageLibraryName,
   generateCreativeImageLibraryName,
   getCreativeRequest,
   getCreativeRequestTransitions,
   listCreativeScreens,
+  releaseCreativeRequest,
+  reopenCreativeRequest,
   unapproveCreativeRequest,
+  updateCreativeDeliverable,
 } from '../services/creativeApi';
 import { useCreativeRequestChanged } from '../hooks/useCreativeRequestChanged';
 import { CreativeCommentThread } from './CreativeCommentThread';
+import { CreativeReasonPromptModal } from './CreativeReasonPromptModal';
 import { ScreenThumb } from './CreativeScreenPicker';
 import {
   CREATIVE_REQUEST_STATUS,
@@ -49,6 +55,7 @@ import {
   type ImageValidity,
   canFulfill,
   creativePermissionsFor,
+  type CreativeRequest,
   type CreativeScreen,
   type FillerData,
   type LowerThirdData,
@@ -66,6 +73,7 @@ const statusColors: Record<string, string> = {
   Completed: 'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400',
   NeedsRevision: 'bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400',
   Approved: 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400',
+  Cancelled: 'bg-muted text-muted-foreground',
 };
 
 const statusDotColors: Record<string, string> = {
@@ -73,6 +81,7 @@ const statusDotColors: Record<string, string> = {
   Completed: 'bg-blue-500',
   NeedsRevision: 'bg-red-500',
   Approved: 'bg-green-500',
+  Cancelled: 'bg-muted-foreground',
 };
 
 const priorityColors: Record<string, string> = {
@@ -152,6 +161,11 @@ export function CreativeRequestDetailPage() {
   const [approvalNote, setApprovalNote] = useState('');
   const [submittingApproval, setSubmittingApproval] = useState<null | 'approve' | 'unapprove'>(null);
   const [confirmAction, setConfirmAction] = useState<null | 'approve' | 'unapprove'>(null);
+  // Requester / claimer lifecycle actions (cancel, release, reopen, delivery fix, name removal).
+  const [reasonAction, setReasonAction] = useState<null | 'cancel' | 'reopen'>(null);
+  const [confirmRelease, setConfirmRelease] = useState(false);
+  const [nameToRemove, setNameToRemove] = useState<{ id: number; code: string } | null>(null);
+  const [actionBusy, setActionBusy] = useState(false);
 
   const queryKey = ['creative-request', requestId];
   const { data: request, isLoading } = useQuery({
@@ -219,6 +233,19 @@ export function CreativeRequestDetailPage() {
   const canMarkComplete = canFulfillThis && isOpenForWork && isClaimedByMe;
   const canApproveOrUnapprove =
     perms.canApproveSocialMedia && isSocialMediaHeadline && request.status === CREATIVE_REQUEST_STATUS.Completed;
+  const isRequester = request.createdBy === user?.id || perms.isAdmin;
+  const canEditOrCancel = isRequester && isOpenForWork;
+  const canManageOwnWork = (isClaimedByMe || (perms.isAdmin && request.claimedBy != null)) && canFulfillThis;
+  const isCompleted = request.status === CREATIVE_REQUEST_STATUS.Completed;
+  // The Image Library types have no drive link / share path to fix, only the reopen action.
+  const hasEditableDeliverable = isSocialMediaHeadline || needsResponsePath;
+  const deliverableValue = (isSocialMediaHeadline ? driveLink : responsePath).trim();
+  const savedDeliverableValue = ((isSocialMediaHeadline ? typeData?.driveLink : typeData?.responsePath) ?? '') as string;
+  const cancelTransition = request.status === CREATIVE_REQUEST_STATUS.Cancelled
+    ? [...transitions]
+        .filter((t) => t.toStatus === CREATIVE_REQUEST_STATUS.Cancelled)
+        .sort((a, b) => new Date(b.changedAt).getTime() - new Date(a.changedAt).getTime())[0]
+    : undefined;
 
   // Which department originated it, and which Creative sub-team it's routed to — both
   // derivable from the request type without any extra data.
@@ -352,6 +379,70 @@ export function CreativeRequestDetailPage() {
     }
   }
 
+  // Runs one lifecycle action, then refreshes the request and its transitions. Returns whether it
+  // succeeded so callers can close their dialog only on success.
+  async function runAction(
+    action: () => Promise<CreativeRequest>,
+    successMessage: string,
+    errorFallback: string,
+  ): Promise<boolean> {
+    setActionBusy(true);
+    try {
+      const updated = await action();
+      queryClient.setQueryData(queryKey, updated);
+      queryClient.invalidateQueries({ queryKey });
+      queryClient.invalidateQueries({ queryKey: ['creative-request-transitions', requestId] });
+      showToast(successMessage, 'success');
+      return true;
+    } catch (err) {
+      showToast(getApiErrorMessage(err, errorFallback), 'error');
+      return false;
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  async function handleReasonConfirm(reason: string) {
+    if (reasonAction === 'cancel') {
+      const ok = await runAction(
+        () => cancelCreativeRequest(requestId, reason),
+        'Request cancelled',
+        'Could not cancel this request',
+      );
+      if (ok) setReasonAction(null);
+    } else if (reasonAction === 'reopen') {
+      const ok = await runAction(
+        () => reopenCreativeRequest(requestId, reason),
+        'Request reopened',
+        'Could not reopen this request',
+      );
+      if (ok) setReasonAction(null);
+    }
+  }
+
+  async function handleRelease() {
+    const ok = await runAction(() => releaseCreativeRequest(requestId), 'Claim released', 'Could not release this request');
+    if (ok) setConfirmRelease(false);
+  }
+
+  async function handleRemoveName() {
+    if (!nameToRemove) return;
+    const ok = await runAction(
+      () => deleteCreativeImageLibraryName(requestId, nameToRemove.id),
+      'Image name removed',
+      'Could not remove this image name',
+    );
+    if (ok) setNameToRemove(null);
+  }
+
+  async function handleSaveDeliverable() {
+    await runAction(
+      () => updateCreativeDeliverable(requestId, isSocialMediaHeadline ? { driveLink: deliverableValue } : { responsePath: deliverableValue }),
+      'Delivery updated',
+      'Could not update the delivery',
+    );
+  }
+
   return (
     <div className="max-w-7xl mx-auto space-y-6">
       <Button variant="outline" size="icon" onClick={() => navigate('/creative-requests')}>
@@ -360,6 +451,25 @@ export function CreativeRequestDetailPage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
         <div className="lg:col-span-3 space-y-6">
+          {request.status === CREATIVE_REQUEST_STATUS.Cancelled && (
+            <Card className="border-destructive/30">
+              <CardContent className="flex items-start gap-3 pt-6">
+                <XCircle className="h-5 w-5 shrink-0 text-destructive" />
+                <div className="min-w-0 space-y-1">
+                  <p className="text-sm font-semibold text-card-foreground">This request was cancelled</p>
+                  {cancelTransition && (
+                    <p className="text-sm text-muted-foreground">
+                      by {cancelTransition.changedByName || 'Unknown'} · {formatRelativeTime(cancelTransition.changedAt)}
+                    </p>
+                  )}
+                  {cancelTransition?.comment && (
+                    <p dir="auto" className="text-sm text-card-foreground break-words">{cancelTransition.comment}</p>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
           {deliverable && (
             <DeliveryCallout
               icon={deliverable.icon}
@@ -498,19 +608,97 @@ export function CreativeRequestDetailPage() {
                         className="flex items-center justify-between gap-2 rounded-md border border-border bg-muted/30 px-3 py-2"
                       >
                         <span className="font-mono text-sm font-semibold text-card-foreground break-all">{n.code}</span>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="h-7 w-7 shrink-0"
-                          onClick={() => copyToClipboard(n.code)}
-                        >
-                          <Copy className="h-3.5 w-3.5" />
-                        </Button>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7 shrink-0"
+                            onClick={() => copyToClipboard(n.code)}
+                          >
+                            <Copy className="h-3.5 w-3.5" />
+                          </Button>
+                          {canManageOwnWork && isOpenForWork && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="h-7 w-7 shrink-0 hover:text-destructive"
+                              title="Remove name"
+                              disabled={actionBusy}
+                              onClick={() => setNameToRemove({ id: n.id, code: n.code })}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
+                        </div>
                       </div>
                     ))}
                   </div>
                 )}
+              </CardContent>
+            </Card>
+          )}
+
+          {canManageOwnWork && isOpenForWork && (
+            <Card>
+              <CardContent className="flex items-center justify-between gap-4 pt-6">
+                <p className="text-sm text-muted-foreground">
+                  Can't take this on? Release it so another team member can claim it.
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="shrink-0"
+                  disabled={actionBusy}
+                  onClick={() => setConfirmRelease(true)}
+                >
+                  <Undo2 className="h-4 w-4 mr-2" />
+                  Release claim
+                </Button>
+              </CardContent>
+            </Card>
+          )}
+
+          {canManageOwnWork && isCompleted && (
+            <Card className="border-primary/30">
+              <CardHeader>
+                <CardTitle className="text-base">Your Delivery</CardTitle>
+                <p className="text-sm text-muted-foreground">
+                  {hasEditableDeliverable
+                    ? 'Fix the delivered link or path in place, or reopen the request if the work itself needs changes. Reopening goes back to open so you can change it and mark it complete again.'
+                    : 'Reopening goes back to open so you can change it and mark it complete again.'}
+                </p>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {hasEditableDeliverable && (
+                  <div className="flex items-end gap-2">
+                    <div className="flex-1 space-y-1.5">
+                      <Label htmlFor="delivery-value">
+                        {isSocialMediaHeadline ? 'Drive Link' : 'Response Path (share folder)'}
+                      </Label>
+                      <Input
+                        id="delivery-value"
+                        placeholder={isSocialMediaHeadline ? 'https://drive.google.com/…' : '\\\\share\\folder\\…'}
+                        value={isSocialMediaHeadline ? driveLink : responsePath}
+                        onChange={(e) => (isSocialMediaHeadline ? setDriveLink(e.target.value) : setResponsePath(e.target.value))}
+                        disabled={actionBusy}
+                      />
+                    </div>
+                    <Button
+                      className="shrink-0"
+                      onClick={handleSaveDeliverable}
+                      disabled={actionBusy || !deliverableValue || deliverableValue === savedDeliverableValue}
+                    >
+                      {actionBusy ? 'Saving…' : 'Save'}
+                    </Button>
+                  </div>
+                )}
+                <Button variant="outline" className="w-full" disabled={actionBusy} onClick={() => setReasonAction('reopen')}>
+                  <RotateCcw className="h-4 w-4 mr-2" />
+                  Reopen to make changes
+                </Button>
               </CardContent>
             </Card>
           )}
@@ -580,6 +768,40 @@ export function CreativeRequestDetailPage() {
         </div>
 
         <div className="lg:col-span-2 space-y-6 lg:sticky lg:top-6 lg:self-start">
+          {canEditOrCancel && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Your Request</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    variant="outline"
+                    disabled={actionBusy}
+                    onClick={() => navigate(`/creative-requests/${requestId}/edit`)}
+                  >
+                    <Pencil className="h-4 w-4 mr-2" />
+                    Edit Request
+                  </Button>
+                  <Button
+                    variant="outline"
+                    className="text-destructive hover:text-destructive"
+                    disabled={actionBusy}
+                    onClick={() => setReasonAction('cancel')}
+                  >
+                    <XCircle className="h-4 w-4 mr-2" />
+                    Cancel Request
+                  </Button>
+                </div>
+                {request.claimedBy != null && (
+                  <p className="text-xs text-muted-foreground">
+                    {request.claimedByName || 'The designer'} is already working on this and will be notified of any change.
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+          )}
+
           {canApproveOrUnapprove && (
             <Card>
               <CardHeader>
@@ -621,6 +843,71 @@ export function CreativeRequestDetailPage() {
           />
         </div>
       </div>
+
+      <CreativeReasonPromptModal
+        open={reasonAction === 'cancel'}
+        title="Cancel this request?"
+        confirmLabel="Cancel Request"
+        confirmVariant="destructive"
+        commentRequired
+        onConfirm={handleReasonConfirm}
+        onClose={() => setReasonAction(null)}
+      />
+
+      <CreativeReasonPromptModal
+        open={reasonAction === 'reopen'}
+        title="Reopen this request?"
+        confirmLabel="Reopen"
+        commentRequired
+        onConfirm={handleReasonConfirm}
+        onClose={() => setReasonAction(null)}
+      />
+
+      <AlertDialog open={confirmRelease} onOpenChange={(open) => !open && !actionBusy && setConfirmRelease(false)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Release this request?</AlertDialogTitle>
+            <AlertDialogDescription>
+              It goes back to the queue so another team member can claim it.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={actionBusy}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                e.preventDefault();
+                handleRelease();
+              }}
+              disabled={actionBusy}
+            >
+              {actionBusy ? 'Releasing…' : 'Release'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={nameToRemove != null} onOpenChange={(open) => !open && !actionBusy && setNameToRemove(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove {nameToRemove?.code}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Only do this if the image wasn't uploaded to Vizrt under this name.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={actionBusy}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                e.preventDefault();
+                handleRemoveName();
+              }}
+              disabled={actionBusy}
+            >
+              {actionBusy ? 'Removing…' : 'Remove'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={confirmAction === 'approve'} onOpenChange={(open) => !open && setConfirmAction(null)}>
         <AlertDialogContent>
@@ -811,6 +1098,7 @@ function TypeSpecificDetails({
           <div className="flex flex-wrap gap-3">
             <ScreenPreview name={d.screen} screens={screens} />
             {d.referenceImage && <ImageThumb label="Reference Image" file={d.referenceImage} />}
+            {d.referenceImages?.map((img, i) => <ImageThumb key={`ref-${i}`} label="Reference Image" file={img} />)}
             {d.logos?.map((logo, i) => <ImageThumb key={`logo-${i}`} label={i === 0 ? 'Logo' : undefined} file={logo} />)}
             {d.flags?.map((flag, i) => <ImageThumb key={`flag-${i}`} label={i === 0 ? 'Flag' : undefined} file={flag} />)}
           </div>
@@ -830,7 +1118,11 @@ function TypeSpecificDetails({
             <SubsectionList label="Slides">
               {d.slides.map((s, i) => (
                 <Subsection key={i} index={i} title={s.content}>
-                  {s.image && <ImageThumb label="Image" file={s.image} />}
+                  <div className="flex flex-wrap gap-3">
+                    {s.backgroundImage && <ImageThumb label="Background" file={s.backgroundImage} />}
+                    {s.image && <ImageThumb label="Image" file={s.image} />}
+                    {s.images?.map((img, j) => <ImageThumb key={j} label="Image" file={img} />)}
+                  </div>
                 </Subsection>
               ))}
             </SubsectionList>
@@ -851,7 +1143,10 @@ function TypeSpecificDetails({
             <SubsectionList label="Slides">
               {d.slides.map((s, i) => (
                 <Subsection key={i} index={i} title={s.content}>
-                  {s.image && <ImageThumb label="Image Reference" file={s.image} />}
+                  <div className="flex flex-wrap gap-3">
+                    {s.image && <ImageThumb label="Image Reference" file={s.image} />}
+                    {s.images?.map((img, j) => <ImageThumb key={j} label="Image Reference" file={img} />)}
+                  </div>
                 </Subsection>
               ))}
             </SubsectionList>
@@ -873,7 +1168,10 @@ function TypeSpecificDetails({
               {d.sections.map((s, i) => (
                 <Subsection key={i} index={i} title={s.title}>
                   <p dir="auto" className="text-sm text-muted-foreground">{s.description}</p>
-                  {s.image && <ImageThumb label="Image" file={s.image} />}
+                  <div className="flex flex-wrap gap-3">
+                    {s.image && <ImageThumb label="Image" file={s.image} />}
+                    {s.images?.map((img, j) => <ImageThumb key={j} label="Image" file={img} />)}
+                  </div>
                 </Subsection>
               ))}
             </SubsectionList>

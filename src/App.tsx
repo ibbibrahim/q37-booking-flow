@@ -560,6 +560,14 @@ function App() {
           }
         />
         <Route
+          path="creative-requests/:id/edit"
+          element={
+            <ProtectedRoute allowedRoles={['SocialMedia', 'Booking', 'Admin']}>
+              <CreativeRequestFormPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
           path="creative-requests/:id"
           element={
             <ProtectedRoute allowedRoles={['SocialMedia', 'Booking', 'GraphicsTeam', 'MotionGraphicsTeam', 'Admin']}>

@@ -46,6 +46,7 @@ const STATUS_OPTIONS = [
   CREATIVE_REQUEST_STATUS.Completed,
   CREATIVE_REQUEST_STATUS.NeedsRevision,
   CREATIVE_REQUEST_STATUS.Approved,
+  CREATIVE_REQUEST_STATUS.Cancelled,
 ];
 
 const headClass = 'h-10 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground';

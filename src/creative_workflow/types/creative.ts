@@ -68,9 +68,13 @@ export const CREATIVE_REQUEST_STATUS = {
   Completed: 'Completed',
   Approved: 'Approved',
   NeedsRevision: 'NeedsRevision',
+  Cancelled: 'Cancelled',
 } as const;
 
-export const CREATIVE_TERMINAL_STATUSES: string[] = [CREATIVE_REQUEST_STATUS.Approved];
+export const CREATIVE_TERMINAL_STATUSES: string[] = [
+  CREATIVE_REQUEST_STATUS.Approved,
+  CREATIVE_REQUEST_STATUS.Cancelled,
+];
 
 export const CREATIVE_PRIORITY = {
   Normal: 'Normal',
@@ -216,15 +220,22 @@ export const IMAGE_VALIDITY_MONTHS: Record<ImageValidity, number | null> = {
 export interface NewsHeadlineData {
   screen: string;
   headlineText: string;
+  // Legacy single image — older requests still carry it; new requests write `referenceImages`.
   referenceImage?: UploadedFileRef;
+  referenceImages?: UploadedFileRef[];
   logos?: UploadedFileRef[];
   flags?: UploadedFileRef[];
   imageValidity?: ImageValidity;
 }
 
+// Program Video Wall and Video Wall Presentation (which shares this shape) both write `images`
+// (Program Video Wall also writes `backgroundImage`). `image` is the legacy single image — older
+// requests still carry it.
 export interface ProgramVideoWallSlide {
   content: string;
   image?: UploadedFileRef;
+  backgroundImage?: UploadedFileRef;
+  images?: UploadedFileRef[];
 }
 
 export interface ProgramVideoWallData {
@@ -243,7 +254,9 @@ export interface VideoWallPresentationData {
 export interface FillerSection {
   title: string;
   description: string;
+  // Legacy single image — older requests still carry it; new requests write `images`.
   image?: UploadedFileRef;
+  images?: UploadedFileRef[];
 }
 
 export interface FillerData {

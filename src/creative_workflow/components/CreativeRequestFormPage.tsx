@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { isAxiosError } from 'axios';
-import { useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useNavigate, useParams } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Archive, ArrowLeft, CalendarClock, CalendarDays, Check, ChevronDown, Clapperboard, FileText, GalleryHorizontal, Loader2, PartyPopper, Plus, Search, Send, Type, X, type LucideIcon } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger, type TabsAccent } from '@/components/ui/tabs';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -31,11 +31,14 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
 import {
   createCreativeRequest,
+  getCreativeRequest,
   listCreativePrograms,
   listCreativeScreens,
+  updateCreativeRequest,
   uploadCreativeFormFile,
 } from '../services/creativeApi';
 import {
+  CREATIVE_REQUEST_STATUS,
   IMAGE_VALIDITY_LABEL,
   type ImageValidity,
   CREATIVE_LEAD_TIME_HOURS,
@@ -93,6 +96,10 @@ function getSubmitErrorMessage(err: unknown): string {
 
 export function CreativeRequestFormPage() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { id } = useParams<{ id: string }>();
+  const editId = id ? Number(id) : null;
+  const isEdit = editId != null;
   const { user } = useAuth();
   const { showToast } = useToast();
   const roles = user?.roles ?? [];
@@ -127,6 +134,78 @@ export function CreativeRequestFormPage() {
   const newsHeadlineScreens = useMemo(() => screens.filter((s) => s.useForNewsHeadline), [screens]);
   const videoWallScreens = useMemo(() => screens.filter((s) => s.useForVideoWall), [screens]);
   const presentationScreens = useMemo(() => screens.filter((s) => s.useForPresentation), [screens]);
+
+  // Edit mode: load the existing request and seed the form from it exactly once.
+  const { data: editRequest } = useQuery({
+    queryKey: ['creative-request', editId],
+    queryFn: () => getCreativeRequest(editId!),
+    enabled: isEdit,
+  });
+  const seededRef = useRef(false);
+  // Original schedule, so an unchanged (possibly already past) air date/time still passes validation.
+  const originalScheduleRef = useRef<{ airDate: string; airTime: string } | null>(null);
+
+  useEffect(() => {
+    if (!editRequest || seededRef.current) return;
+    seededRef.current = true;
+
+    const isOpen =
+      editRequest.status === CREATIVE_REQUEST_STATUS.Submitted ||
+      editRequest.status === CREATIVE_REQUEST_STATUS.NeedsRevision;
+    const isOwnerOrAdmin = roles.includes('Admin') || editRequest.createdBy === user?.id;
+    if (!isOwnerOrAdmin || !isOpen) {
+      showToast('This request can no longer be edited', 'error');
+      navigate(`/creative-requests/${editRequest.id}`, { replace: true });
+      return;
+    }
+
+    const date = editRequest.airDate.slice(0, 10);
+    const time = editRequest.airTime?.slice(0, 5) ?? '';
+    originalScheduleRef.current = { airDate: date, airTime: time };
+    setRequestType(editRequest.requestType);
+    setTitle(editRequest.title);
+    setAirDate(date);
+    setAirTime(time);
+    setPriority(editRequest.priority);
+    setProgram(editRequest.program ?? '');
+
+    let parsed: Record<string, unknown> = {};
+    try {
+      if (editRequest.typeSpecificData) parsed = JSON.parse(editRequest.typeSpecificData);
+    } catch {
+      parsed = {};
+    }
+    switch (editRequest.requestType) {
+      case CREATIVE_REQUEST_TYPE.SocialMediaHeadline:
+        setSmData({
+          requestKind: 'DailyRequest',
+          packageItems: [...PACKAGE_ITEMS],
+          sections: [],
+          selectType: 'Headline',
+          ...(parsed as Partial<SocialMediaHeadlineData>),
+        });
+        break;
+      case CREATIVE_REQUEST_TYPE.NewsHeadline:
+        setNewsData({ screen: '', headlineText: '', ...(parsed as Partial<NewsHeadlineData>) });
+        break;
+      case CREATIVE_REQUEST_TYPE.ProgramVideoWall:
+        setPvwData({ screen: '', slides: [], ...(parsed as Partial<ProgramVideoWallData>) });
+        break;
+      case CREATIVE_REQUEST_TYPE.VideoWallPresentation:
+        setVwpData({ screen: '', slides: [], ...(parsed as Partial<VideoWallPresentationData>) });
+        break;
+      case CREATIVE_REQUEST_TYPE.Filler:
+        setFillerData({ sections: [], ...(parsed as Partial<FillerData>) });
+        break;
+      case CREATIVE_REQUEST_TYPE.LowerThird:
+        setLowerThirdData({ sections: [], ...(parsed as Partial<LowerThirdData>) });
+        break;
+      case CREATIVE_REQUEST_TYPE.SpecialRequest:
+        setSpecialData({ imageLinks: [], description: '', ...(parsed as Partial<SpecialRequestData>) });
+        break;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- seeds once, when the request loads
+  }, [editRequest]);
 
   const labels = scheduleLabelsFor(requestType, smData.requestKind);
   const leadTimeHours = CREATIVE_LEAD_TIME_HOURS[requestType];
@@ -188,7 +267,11 @@ export function CreativeRequestFormPage() {
     // Air Date/Time combined must be in the future. Attribute the error to whichever field
     // is actually responsible: a past date is an Air Date problem even if the time looks
     // fine in isolation; today's date with an already-passed time is an Air Time problem.
-    if (airDate && airTime && new Date(`${airDate}T${airTime}`).getTime() < Date.now()) {
+    const scheduleUnchanged =
+      isEdit &&
+      originalScheduleRef.current?.airDate === airDate &&
+      originalScheduleRef.current?.airTime === airTime;
+    if (!scheduleUnchanged && airDate && airTime && new Date(`${airDate}T${airTime}`).getTime() < Date.now()) {
       if (airDate < todayLocalDateString()) {
         next.airDate = `${labels.date} must be in the future.`;
       } else {
@@ -302,6 +385,20 @@ export function CreativeRequestFormPage() {
     setErrors({});
     setSubmitting(true);
     try {
+      if (isEdit) {
+        await updateCreativeRequest(editId, {
+          title: title.trim(),
+          airDate,
+          airTime: airTime.length === 5 ? `${airTime}:00` : airTime,
+          priority,
+          program: program || undefined,
+          typeSpecificData: JSON.stringify(buildTypeSpecificData()),
+        });
+        queryClient.invalidateQueries({ queryKey: ['creative-request', editId] });
+        showToast('Changes saved', 'success');
+        navigate(`/creative-requests/${editId}`);
+        return;
+      }
       const created = await createCreativeRequest({
         requestType,
         title: title.trim(),
@@ -322,6 +419,18 @@ export function CreativeRequestFormPage() {
     }
   }
 
+  if (isEdit && !editRequest) {
+    return (
+      <div className="flex justify-center py-16">
+        <div className="h-8 w-8 animate-spin rounded-full border-4 border-solid border-primary border-r-transparent" />
+      </div>
+    );
+  }
+
+  const backPath = isEdit ? `/creative-requests/${editId}` : '/creative-requests';
+  const submitIdleLabel = isEdit ? 'Save Changes' : 'Submit Request';
+  const submitBusyLabel = isEdit ? 'Saving...' : 'Submitting...';
+
   return (
     <div className="max-w-5xl mx-auto space-y-6 relative">
       {submitting && (
@@ -329,7 +438,9 @@ export function CreativeRequestFormPage() {
           <div className="bg-card p-8 rounded-lg shadow-lg border border-border flex flex-col items-center gap-4">
             <Loader2 className="h-12 w-12 animate-spin text-primary" />
             <div className="text-center">
-              <h3 className="text-lg font-semibold text-card-foreground mb-1">Submitting Request...</h3>
+              <h3 className="text-lg font-semibold text-card-foreground mb-1">
+                {isEdit ? 'Saving Changes...' : 'Submitting Request...'}
+              </h3>
               <p className="text-sm text-muted-foreground">Please wait</p>
             </div>
           </div>
@@ -341,34 +452,38 @@ export function CreativeRequestFormPage() {
           <Button
             variant="outline"
             size="icon"
-            onClick={() => navigate('/creative-requests')}
+            onClick={() => navigate(backPath)}
             disabled={submitting}
             className="shrink-0"
           >
             <ArrowLeft size={20} />
           </Button>
           <div className="flex-1 min-w-0">
-            <h1 className="text-xl sm:text-2xl font-bold text-card-foreground truncate">New Creative Request</h1>
+            <h1 className="text-xl sm:text-2xl font-bold text-card-foreground truncate">
+              {isEdit ? 'Edit Creative Request' : 'New Creative Request'}
+            </h1>
             <p className="text-muted-foreground text-sm mt-0.5 truncate">
-              Submit an On-Air Graphics request to the Creative Department
+              {isEdit
+                ? 'Update the details of your request — the Creative team will be notified.'
+                : 'Submit an On-Air Graphics request to the Creative Department'}
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <Button variant="outline" size="sm" onClick={() => navigate('/creative-requests')} disabled={submitting}>
+          <Button variant="outline" size="sm" onClick={() => navigate(backPath)} disabled={submitting}>
             Cancel
           </Button>
           <Button size="sm" className="gap-1.5" onClick={handleSubmit} disabled={submitting}>
             {submitting ? (
               <>
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                Submitting...
+                {submitBusyLabel}
               </>
             ) : (
               <>
                 <Send className="h-4 w-4" />
-                Submit Request
+                {submitIdleLabel}
               </>
             )}
           </Button>
@@ -384,7 +499,7 @@ export function CreativeRequestFormPage() {
         {/* Only one type is available to most roles (e.g. Social Media can only submit
             Social Media Headline) — showing a single-option picker would be pointless,
             so it's hidden and the type is set automatically in that case. */}
-        {availableTypes.length > 1 && (
+        {!isEdit && availableTypes.length > 1 && (
           <Field id="request-type" label="Request Type" required bare>
             <TypeTiles
               value={requestType}
@@ -505,19 +620,19 @@ export function CreativeRequestFormPage() {
         <CardContent className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3 p-4">
           <p className="text-sm text-muted-foreground">Fields marked * are required.</p>
           <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" onClick={() => navigate('/creative-requests')} disabled={submitting}>
+            <Button variant="outline" size="sm" onClick={() => navigate(backPath)} disabled={submitting}>
               Cancel
             </Button>
             <Button size="sm" className="gap-1.5" onClick={handleSubmit} disabled={submitting}>
               {submitting ? (
                 <>
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  Submitting...
+                  {submitBusyLabel}
                 </>
               ) : (
                 <>
                   <Send className="h-4 w-4" />
-                  Submit Request
+                  {submitIdleLabel}
                 </>
               )}
             </Button>
@@ -1150,11 +1265,12 @@ function NewsHeadlineForm({
             Reference assets <span className="font-normal text-muted-foreground">(optional)</span>
           </Label>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-            <CreativeDocumentUploadField
-              id="news-reference-image"
-              label="Reference Image (optional)"
-              value={data.referenceImage}
-              onChange={(ref) => onChange({ ...data, referenceImage: ref ?? undefined })}
+            <MultiFileUploadField
+              id="news-reference-images"
+              label="Reference Images (optional)"
+              value={data.referenceImages ?? []}
+              onChange={(referenceImages) => onChange({ ...data, referenceImages })}
+              onUpload={uploadSingle}
               accept="image/*"
             />
             <MultiFileUploadField
@@ -1246,7 +1362,7 @@ function ProgramVideoWallForm({
           <RepeaterHeader
             label="Slides"
             required
-            hint="Each slide needs a description and an optional image."
+            hint="Each slide needs a description, with an optional background image and images."
             actionLabel="Add Slides"
             onAdd={addSlide}
           />
@@ -1256,26 +1372,34 @@ function ProgramVideoWallForm({
           )}
           {data.slides.map((s, i) => (
             <RepeaterItem key={i} index={i} title="Slide" onRemove={() => removeSlide(i)}>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                <Field
+              <Field
+                id={`pvw-slide-content-${i}`}
+                label="Description"
+                required
+                error={errors[`pvw.slides.${i}.content`]}
+              >
+                <BidiTextarea
                   id={`pvw-slide-content-${i}`}
-                  label="Description"
-                  required
-                  error={errors[`pvw.slides.${i}.content`]}
-                >
-                  <BidiTextarea
-                    id={`pvw-slide-content-${i}`}
-                    value={s.content}
-                    onChange={(e) => updateSlide(i, { content: e.target.value })}
-                    rows={3}
-                    className={errors[`pvw.slides.${i}.content`] ? 'border-destructive' : ''}
-                  />
-                </Field>
+                  value={s.content}
+                  onChange={(e) => updateSlide(i, { content: e.target.value })}
+                  rows={3}
+                  className={errors[`pvw.slides.${i}.content`] ? 'border-destructive' : ''}
+                />
+              </Field>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                 <CreativeDocumentUploadField
-                  id={`slide-image-${i}`}
-                  label="Image (optional)"
-                  value={s.image}
-                  onChange={(ref) => updateSlide(i, { image: ref ?? undefined })}
+                  id={`pvw-slide-bg-${i}`}
+                  label="Background Image (optional)"
+                  value={s.backgroundImage}
+                  onChange={(ref) => updateSlide(i, { backgroundImage: ref ?? undefined })}
+                  accept="image/*"
+                />
+                <MultiFileUploadField
+                  id={`pvw-slide-images-${i}`}
+                  label="Images (optional)"
+                  value={s.images ?? []}
+                  onChange={(images) => updateSlide(i, { images })}
+                  onUpload={uploadSingle}
                   accept="image/*"
                 />
               </div>
@@ -1353,7 +1477,7 @@ function VideoWallPresentationForm({
           <RepeaterHeader
             label="Slides"
             required
-            hint="Each slide needs content and an optional image reference."
+            hint="Each slide needs content and optional image references."
             actionLabel="Add Slides"
             onAdd={addSlide}
           />
@@ -1378,11 +1502,12 @@ function VideoWallPresentationForm({
                     className={errors[`vwp.slides.${i}.content`] ? 'border-destructive' : ''}
                   />
                 </Field>
-                <CreativeDocumentUploadField
-                  id={`vwp-slide-image-${i}`}
-                  label="Image Reference (optional)"
-                  value={s.image}
-                  onChange={(ref) => updateSlide(i, { image: ref ?? undefined })}
+                <MultiFileUploadField
+                  id={`vwp-slide-images-${i}`}
+                  label="Image References (optional)"
+                  value={s.images ?? []}
+                  onChange={(images) => updateSlide(i, { images })}
+                  onUpload={uploadSingle}
                   accept="image/*"
                 />
               </div>
@@ -1476,11 +1601,12 @@ function FillerForm({
                   className={errors[`filler.sections.${i}.description`] ? 'border-destructive' : ''}
                 />
               </Field>
-              <CreativeDocumentUploadField
-                id={`filler-image-${i}`}
-                label="Image (optional)"
-                value={s.image}
-                onChange={(ref) => updateAt(i, { image: ref ?? undefined })}
+              <MultiFileUploadField
+                id={`filler-images-${i}`}
+                label="Images (optional)"
+                value={s.images ?? []}
+                onChange={(images) => updateAt(i, { images })}
+                onUpload={uploadSingle}
                 accept="image/*"
               />
             </div>

@@ -135,6 +135,40 @@ export async function unapproveCreativeRequest(id: number, comment: string): Pro
   return data;
 }
 
+// Creator or Admin, while Submitted/NeedsRevision — moves the request to Cancelled.
+export async function cancelCreativeRequest(id: number, reason: string): Promise<CreativeRequest> {
+  const { data } = await apiClient.patch<CreativeRequest>(`/api/creative/requests/${id}/cancel`, { reason });
+  return data;
+}
+
+// The claimer (or Admin), while open — clears the claim so the request returns to the queue.
+export async function releaseCreativeRequest(id: number): Promise<CreativeRequest> {
+  const { data } = await apiClient.patch<CreativeRequest>(`/api/creative/requests/${id}/release`, {});
+  return data;
+}
+
+// The claimer (or Admin), while Completed — back to Submitted, claim kept.
+export async function reopenCreativeRequest(id: number, reason: string): Promise<CreativeRequest> {
+  const { data } = await apiClient.patch<CreativeRequest>(`/api/creative/requests/${id}/reopen`, { reason });
+  return data;
+}
+
+// The claimer (or Admin), while Completed — fixes the delivered drive link / share-folder path.
+// Not for Image Library types.
+export async function updateCreativeDeliverable(
+  id: number,
+  opts: { driveLink?: string; responsePath?: string },
+): Promise<CreativeRequest> {
+  const { data } = await apiClient.patch<CreativeRequest>(`/api/creative/requests/${id}/deliverable`, opts);
+  return data;
+}
+
+// The claimer (or Admin), while open — removes a generated Image Library name.
+export async function deleteCreativeImageLibraryName(id: number, nameId: number): Promise<CreativeRequest> {
+  const { data } = await apiClient.delete<CreativeRequest>(`/api/creative/requests/${id}/image-names/${nameId}`);
+  return data;
+}
+
 export async function getCreativeRequestTransitions(id: number): Promise<CreativeRequestTransition[]> {
   const { data } = await apiClient.get<CreativeRequestTransition[]>(`/api/creative/requests/${id}/transitions`);
   return data;

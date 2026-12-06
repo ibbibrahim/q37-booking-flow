@@ -7,6 +7,7 @@ export const STATUS_TONES: Record<string, Tone> = {
   Completed: 'info',
   NeedsRevision: 'destructive',
   Approved: 'success',
+  Cancelled: 'muted',
 };
 
 export const PRIORITY_TONES: Record<string, Tone> = {

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSignalR } from './SignalRContext';
 import { useToast } from './ToastContext';
@@ -17,6 +17,7 @@ export interface Notification {
   isRead: boolean;
   createdAt: string;
   entityType: string;
+  type?: string;
   entityId: number;
   actorUserId?: number;
   recipientUserId: number;
@@ -45,6 +46,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const { showToast } = useToast();
   const { isAuthenticated, isLoading: authLoading, user } = useAuth();
   const navigate = useNavigate();
+  const seenNotificationIdsRef = useRef<Set<number>>(new Set());
 
   useEffect(() => {
     if (authLoading) {
@@ -74,7 +76,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         const response = await notificationsApi.fetchNotifications({
           unreadOnly: false,
           page: 1,
-          pageSize: 4
+          pageSize: 15
         });
 
         const mappedNotifications: Notification[] = response.items.map(item => ({
@@ -86,6 +88,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
           isRead: item.isRead,
           createdAt: item.createdAt,
           entityType: item.entityType,
+          type: item.type,
           entityId: item.entityId,
           actorUserId: item.actorUserId,
           recipientUserId: item.recipientUserId
@@ -111,7 +114,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       const response = await notificationsApi.fetchNotifications({
         unreadOnly: false,
         page,
-        pageSize: 4
+        pageSize: 15
       });
 
       const mappedNotifications: Notification[] = response.items.map(item => ({
@@ -123,6 +126,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         isRead: item.isRead,
         createdAt: item.createdAt,
         entityType: item.entityType,
+        type: item.type,
         entityId: item.entityId,
         actorUserId: item.actorUserId,
         recipientUserId: item.recipientUserId
@@ -155,6 +159,9 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     }
 
     const unsubscribeNotificationCreated = listen('NotificationCreated', (data: NotificationDTO) => {
+      if (seenNotificationIdsRef.current.has(data.id)) return;
+      seenNotificationIdsRef.current.add(data.id);
+
       const notification: Notification = {
         id: data.id,
         title: data.title,
@@ -164,6 +171,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         isRead: data.isRead,
         createdAt: data.createdAt,
         entityType: data.entityType,
+        type: data.type,
         entityId: data.entityId,
         actorUserId: data.actorUserId,
         recipientUserId: data.recipientUserId

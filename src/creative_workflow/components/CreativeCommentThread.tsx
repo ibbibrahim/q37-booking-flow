@@ -53,6 +53,8 @@ function transitionText(t: CreativeRequestTransition): string {
       return `${who} approved the request`;
     case CREATIVE_REQUEST_STATUS.NeedsRevision:
       return `${who} requested changes${t.comment ? `: ${t.comment}` : ''}`;
+    case CREATIVE_REQUEST_STATUS.Cancelled:
+      return `${who} cancelled the request${t.comment ? `: ${t.comment}` : ''}`;
     default:
       return `${who}: ${t.fromStatus} → ${t.toStatus}`;
   }
@@ -69,6 +71,8 @@ function transitionDotColor(t: CreativeRequestTransition): string {
       return 'bg-green-500';
     case CREATIVE_REQUEST_STATUS.NeedsRevision:
       return 'bg-red-500';
+    case CREATIVE_REQUEST_STATUS.Cancelled:
+      return 'bg-muted-foreground';
     default:
       return 'bg-slate-400';
   }
