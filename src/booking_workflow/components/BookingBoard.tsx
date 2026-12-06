@@ -8,6 +8,7 @@ import { useBoardColumn } from '@/hooks/useBoardColumn';
 import type { Tone } from '@/lib/tone';
 import { mockApi } from '../services/bookingApi';
 import type { Priority, UserRole, WorkflowRequest, WorkflowStatus } from '../types/workflow';
+import { isAwaitingAcknowledgement } from '../utils/acknowledgement';
 import { BookingTypePill } from '../utils/bookingDisplay';
 import { ROLE_VISIBLE_STATUSES, type BookingSharedFilters } from '../utils/bookingFilters';
 
@@ -115,7 +116,7 @@ function BookingBoardCard({
 }) {
   const creatorName = request.createdByUser?.displayName ?? request.createdBy;
   const created = new Date(request.createdAt);
-  const isNew = userRole === 'NOC' && request.__isNew;
+  const isNew = isAwaitingAcknowledgement(request, userRole);
 
   return (
     <BoardCard
@@ -126,7 +127,7 @@ function BookingBoardCard({
       badge={
         isNew ? (
           <StatusPill tone="primary" ping className="px-1.5 text-[11px]">
-            NEW
+            New
           </StatusPill>
         ) : undefined
       }

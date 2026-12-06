@@ -21,7 +21,7 @@ export function StatusPill({ tone, children, ping, className }: StatusPillProps)
       {ping !== undefined ? (
         <span className="relative flex h-1.5 w-1.5" aria-hidden>
           {ping && (
-            <span className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-60 ${TONE_DOT[tone]}`} />
+            <span className={`absolute inline-flex h-full w-full animate-ping motion-reduce:animate-none motion-reduce:hidden rounded-full opacity-60 ${TONE_DOT[tone]}`} />
           )}
           <span className={`relative inline-flex h-1.5 w-1.5 rounded-full ${TONE_DOT[tone]}`} />
         </span>

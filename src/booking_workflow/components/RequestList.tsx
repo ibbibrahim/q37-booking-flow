@@ -28,6 +28,7 @@ import { mockApi } from '../services/bookingApi';
 import { useAuth } from '@/contexts/AuthContext';
 import { readBookingDraftSummary } from '../utils/bookingDraft';
 import { BookingTypePill } from '../utils/bookingDisplay';
+import { acknowledgementTeamLabel, isAwaitingAcknowledgement } from '../utils/acknowledgement';
 import {
   PRIORITY_TONES,
   ROLE_VISIBLE_STATUSES,
@@ -649,6 +650,7 @@ export const RequestList: React.FC<RequestListProps> = ({
                       <TableBody>
                         {items.map((request) => {
                           const creatorName = request.createdByUser?.displayName ?? request.createdBy;
+                          const awaitingAck = isAwaitingAcknowledgement(request, userRole);
                           return (
                             <TableRow
                               key={request.id}
@@ -657,13 +659,13 @@ export const RequestList: React.FC<RequestListProps> = ({
                               }
                               className={cn(
                                 'group cursor-pointer transition-colors hover:bg-muted/30',
-                                request.__isNew && 'bg-primary/[0.03]',
+                                awaitingAck && 'bg-primary/[0.03]',
                               )}
                             >
                               <TableCell
                                 className={cn(
                                   'py-3 font-mono text-xs tabular-nums text-muted-foreground',
-                                  request.__isNew && 'border-l-2 border-l-primary',
+                                  awaitingAck && 'border-l-2 border-l-primary',
                                 )}
                               >
                                 {request.id}
@@ -674,10 +676,14 @@ export const RequestList: React.FC<RequestListProps> = ({
                                   title={request.title}
                                 >
                                   <span className="truncate">{request.title}</span>
-                                  {request.__isNew && (
-                                    <span className="ml-2 inline-flex items-center gap-1 align-middle text-[11px] font-semibold text-destructive">
-                                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-destructive" />
-                                      New
+                                  {awaitingAck && (
+                                    <span
+                                      className="ml-2 inline-flex shrink-0"
+                                      title={`Not yet acknowledged by ${acknowledgementTeamLabel(userRole)} team`}
+                                    >
+                                      <StatusPill tone="primary" ping className="px-1.5 text-[11px]">
+                                        New
+                                      </StatusPill>
                                     </span>
                                   )}
                                 </p>
