@@ -681,7 +681,7 @@ export const RequestList: React.FC<RequestListProps> = ({
                                       className="ml-2 inline-flex shrink-0"
                                       title={`Not yet acknowledged by ${acknowledgementTeamLabel(userRole)} team`}
                                     >
-                                      <StatusPill tone="primary" ping className="px-1.5 text-[11px]">
+                                      <StatusPill tone="destructive" ping className="animate-pulse px-1.5 text-[11px] font-semibold">
                                         New
                                       </StatusPill>
                                     </span>

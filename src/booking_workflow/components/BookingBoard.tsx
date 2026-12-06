@@ -126,7 +126,7 @@ function BookingBoardCard({
       highlight={isNew}
       badge={
         isNew ? (
-          <StatusPill tone="primary" ping className="px-1.5 text-[11px]">
+          <StatusPill tone="destructive" ping className="animate-pulse px-1.5 text-[11px] font-semibold">
             New
           </StatusPill>
         ) : undefined
