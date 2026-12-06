@@ -180,10 +180,10 @@ export interface SocialMediaHeadlineData {
   requestKind: 'EventPackage' | 'DailyRequest';
   // Event Package fields
   // Older requests may still hold the misspelt 'Real Templates' — display maps it to 'Reel Templates'.
-  packageItems?: ('Headlines' | 'Carrousel' | 'Photo Gallery' | 'Reel Templates')[];
+  packageItems?: ('Headlines' | 'Carrousel' | 'Photo Gallery' | 'Reel Templates' | 'Story' | 'Quotes')[];
   eventLogos?: UploadedFileRef[];
   eventName?: string;
-  // Optional OneDrive/SharePoint folder with the requester's material (brand guide, references…).
+  // Optional OneDrive/SharePoint folder with the requester's material; asked on both Event Package and Daily Request.
   eventDriveLink?: string;
   // Optional free-text brief: event details, style wishes, languages, hashtag, quantities.
   eventNotes?: string;

@@ -70,6 +70,8 @@ const PACKAGE_ITEMS: NonNullable<SocialMediaHeadlineData['packageItems']> = [
   'Carrousel',
   'Photo Gallery',
   'Reel Templates',
+  'Story',
+  'Quotes',
 ];
 
 // Any authenticated creative-module role can see which request types THEY may create via
@@ -299,9 +301,9 @@ export function CreativeRequestFormPage() {
         if (!smData.eventName) next['sm.eventName'] = 'Event Name is required.';
         if (!smData.eventLogos || smData.eventLogos.length === 0) next['sm.eventLogos'] = 'At least one Event Logo is required.';
         if (!smData.platform) next['sm.platform'] = 'Platform is required.';
-        if (smData.eventDriveLink?.trim() && !isSafeHttpUrl(smData.eventDriveLink.trim())) {
-          next['sm.eventDriveLink'] = 'Enter a valid link starting with https://';
-        }
+      }
+      if (smData.eventDriveLink?.trim() && !isSafeHttpUrl(smData.eventDriveLink.trim())) {
+        next['sm.eventDriveLink'] = 'Enter a valid link starting with https://';
       }
       if (smData.requestKind === 'DailyRequest') {
         if (smData.selectType === 'Headline' || smData.selectType === 'Reel Cover') {
@@ -316,7 +318,6 @@ export function CreativeRequestFormPage() {
           } else {
             sections.forEach((s, i) => {
               if (!s.content?.trim()) next[`sm.sections.${i}.content`] = 'Content is required.';
-              if (!s.backgroundImage) next[`sm.sections.${i}.backgroundImage`] = 'Background Image is required.';
             });
           }
           if (!smData.platform) next['sm.platform'] = 'Platform is required.';
@@ -1013,6 +1014,20 @@ function SocialMediaHeadlineForm({
               placeholder="Event or topic name"
             />
           </Field>
+          <Field id="daily-drive-link" label="OneDrive Link" optional error={errors['sm.eventDriveLink']}>
+            <Input
+              id="daily-drive-link"
+              type="url"
+              dir="ltr"
+              value={data.eventDriveLink ?? ''}
+              onChange={(e) => onChange({ ...data, eventDriveLink: e.target.value })}
+              placeholder="https://… folder with references, sample photos"
+              className={errors['sm.eventDriveLink'] ? 'border-destructive' : ''}
+            />
+            <p className="mt-1.5 text-xs text-muted-foreground">
+              Make sure the folder is shared with the Graphics team.
+            </p>
+          </Field>
           <Field id="sm-select-type" label="Social Subtype" bare>
             <Tabs
               value={data.selectType ?? 'Headline'}
@@ -1195,7 +1210,7 @@ function SectionListEditor({
       <RepeaterHeader
         label="Slides"
         required
-        hint="Each slide needs its own content, background image, and optional icons."
+        hint="Each slide needs its own content, with an optional background image and icons."
         actionLabel="Add Slide"
         onAdd={add}
       />
@@ -1222,8 +1237,7 @@ function SectionListEditor({
             <Field id={`section-bg-${i}`} error={errors[`sm.sections.${i}.backgroundImage`]} bare>
               <CreativeDocumentUploadField
                 id={`section-bg-${i}`}
-                label="Background Image"
-                required
+                label="Background Image (optional)"
                 value={s.backgroundImage}
                 onChange={(ref) => updateAt(i, { backgroundImage: ref ?? undefined })}
                 accept="image/*"

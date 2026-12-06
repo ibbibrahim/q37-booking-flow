@@ -1088,6 +1088,7 @@ function TypeSpecificDetails({
                   </>
                 )}
                 {d.selectType === 'Carrousel' && <SpecRow label="Platform" value={d.platform} />}
+                {d.eventDriveLink && <SpecRow label="OneDrive Link" value={d.eventDriveLink} link />}
               </>
             )}
           </div>
