@@ -22,6 +22,7 @@ export function CreativeDocumentUploadField({
   onChange,
   accept = 'image/*,.pdf',
   required = false,
+  onUploadingChange,
 }: {
   id: string;
   label: string;
@@ -29,6 +30,8 @@ export function CreativeDocumentUploadField({
   onChange: (ref: UploadedFileRef | null) => void;
   accept?: string;
   required?: boolean;
+  /** Optional: notified with true when an upload starts and false when it ends (success or failure). */
+  onUploadingChange?: (uploading: boolean) => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
@@ -37,12 +40,14 @@ export function CreativeDocumentUploadField({
   async function handleFileSelected(file: File) {
     setError(null);
     setUploading(true);
+    onUploadingChange?.(true);
     try {
       const url = await uploadCreativeFormFile(file);
       onChange({ url, name: file.name, sizeBytes: file.size, contentType: file.type });
     } catch {
       setError('Upload failed. Please try again.');
     } finally {
+      onUploadingChange?.(false);
       setUploading(false);
       if (inputRef.current) inputRef.current.value = '';
     }

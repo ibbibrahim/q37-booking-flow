@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 import { useAuth } from '../../contexts/AuthContext';
 import { listCreativeComments, postCreativeComment } from '../services/creativeApi';
 import { useCreativeRequestThread } from '../hooks/useCreativeRequestThread';
+import { isSafeFileUrl } from '../utils/safeUrl';
 import { CREATIVE_REQUEST_STATUS, type CreativeComment, type CreativeRequestTransition } from '../types/creative';
 
 const AVATAR_COLORS = [
@@ -43,20 +44,41 @@ function formatRelativeTime(iso: string): string {
 function transitionText(t: CreativeRequestTransition): string {
   const who = t.changedByName || 'System';
   if (!t.fromStatus) return `${who} submitted this request`;
-  // The backend writes claim events as a same-status transition (FromStatus === ToStatus) —
-  // there's no real status change, just "someone picked this up".
-  if (t.fromStatus === t.toStatus) return `${who} claimed and started working`;
+  // The backend writes claim, release, edit and delivery-fix events as same-status transitions
+  // (FromStatus === ToStatus) — there's no real status change — and tells them apart only by the
+  // comment it writes (CreativeRequestService.cs), so match on those exact strings.
+  if (t.fromStatus === t.toStatus) {
+    switch (t.comment) {
+      case 'Claimed and started working.':
+        return `${who} claimed and started working`;
+      case 'Released claim.':
+        return `${who} released the claim`;
+      case 'Request details edited.':
+        return `${who} edited the request details`;
+      case 'Updated drive link.':
+        return `${who} updated the drive link`;
+      case 'Updated share-folder path.':
+        return `${who} updated the share-folder path`;
+      default:
+        return `${who} updated the request${t.comment ? `: ${t.comment}` : ''}`;
+    }
+  }
+  // Reopen: the only Completed -> Submitted transition; the comment is the requester's reason.
+  if (t.fromStatus === CREATIVE_REQUEST_STATUS.Completed && t.toStatus === CREATIVE_REQUEST_STATUS.Submitted) {
+    return `${who} reopened the request${t.comment ? `: ${t.comment}` : ''}`;
+  }
   switch (t.toStatus) {
     case CREATIVE_REQUEST_STATUS.Completed:
       return `${who} delivered the result${t.comment ? `: ${t.comment}` : ''}`;
     case CREATIVE_REQUEST_STATUS.Approved:
-      return `${who} approved the request`;
+      // The backend's default comment for an approval with no note is "Approved." — redundant here.
+      return `${who} approved the request${t.comment && t.comment !== 'Approved.' ? `: ${t.comment}` : ''}`;
     case CREATIVE_REQUEST_STATUS.NeedsRevision:
       return `${who} requested changes${t.comment ? `: ${t.comment}` : ''}`;
     case CREATIVE_REQUEST_STATUS.Cancelled:
       return `${who} cancelled the request${t.comment ? `: ${t.comment}` : ''}`;
     default:
-      return `${who}: ${t.fromStatus} → ${t.toStatus}`;
+      return `${who}: ${t.fromStatus} → ${t.toStatus}${t.comment ? `: ${t.comment}` : ''}`;
   }
 }
 
@@ -241,7 +263,7 @@ export function CreativeCommentThread({
                           {c.attachments.map((a) => (
                             <li key={a.id}>
                               <a
-                                href={a.fileUrl}
+                                href={isSafeFileUrl(a.fileUrl) ? a.fileUrl : undefined}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className={cn(

@@ -44,6 +44,10 @@ import { useCreativeRequestChanged } from '../hooks/useCreativeRequestChanged';
 import { CreativeCommentThread } from './CreativeCommentThread';
 import { CreativeReasonPromptModal } from './CreativeReasonPromptModal';
 import { ScreenThumb } from './CreativeScreenPicker';
+import { CreativeRequestLoadError } from './CreativeRequestLoadError';
+import { CREATIVE_STATUS_LABEL } from '../utils/creativeList';
+import { getRequestLoadErrorMessage, shouldRetryRequestLoad } from '../utils/requestLoad';
+import { isSafeFileUrl, isSafeHttpUrl } from '../utils/safeUrl';
 import {
   CREATIVE_REQUEST_STATUS,
   CREATIVE_REQUEST_TYPE,
@@ -168,10 +172,11 @@ export function CreativeRequestDetailPage() {
   const [actionBusy, setActionBusy] = useState(false);
 
   const queryKey = ['creative-request', requestId];
-  const { data: request, isLoading } = useQuery({
+  const { data: request, isLoading, error: loadError } = useQuery({
     queryKey,
     queryFn: () => getCreativeRequest(requestId),
     enabled: Number.isFinite(requestId),
+    retry: shouldRetryRequestLoad,
   });
 
   const { data: transitions = [] } = useQuery({
@@ -207,6 +212,12 @@ export function CreativeRequestDetailPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [typeData]);
 
+  if (!Number.isFinite(requestId)) {
+    return <CreativeRequestLoadError message="Request not found" />;
+  }
+  if (loadError && !request) {
+    return <CreativeRequestLoadError message={getRequestLoadErrorMessage(loadError)} />;
+  }
   if (isLoading || !request) {
     return (
       <div className="flex justify-center py-16">
@@ -274,7 +285,7 @@ export function CreativeRequestDetailPage() {
   async function handleClaim() {
     setClaiming(true);
     try {
-      await claimCreativeRequest(requestId);
+      applyUpdated(await claimCreativeRequest(requestId));
       showToast('Claimed — you can now work on this request', 'success');
     } catch (err) {
       showToast(getApiErrorMessage(err, 'Could not claim this request'), 'error');
@@ -290,7 +301,7 @@ export function CreativeRequestDetailPage() {
     }
     setGeneratingName(true);
     try {
-      await generateCreativeImageLibraryName(requestId, imageFreeText.trim());
+      applyUpdated(await generateCreativeImageLibraryName(requestId, imageFreeText.trim()));
       showToast('Image Library name generated', 'success');
       setImageFreeText('');
     } catch (err) {
@@ -301,8 +312,13 @@ export function CreativeRequestDetailPage() {
   }
 
   async function handleCompleteSubmit() {
+    if (!request) return;
     if (isSocialMediaHeadline && !driveLink.trim()) {
       showToast('A drive link is required to mark this request complete', 'error');
+      return;
+    }
+    if (isSocialMediaHeadline && !isSafeHttpUrl(driveLink.trim())) {
+      showToast('Enter a valid http(s) link', 'error');
       return;
     }
     if (needsResponsePath && !responsePath.trim()) {
@@ -320,12 +336,14 @@ export function CreativeRequestDetailPage() {
 
     setCompleting(true);
     try {
-      await completeCreativeRequest(requestId, {
-        driveLink: isSocialMediaHeadline ? driveLink.trim() : undefined,
-        responsePath: needsResponsePath ? responsePath.trim() : undefined,
-        imageLibraryConfirmed: isImageLibraryType ? imageLibraryConfirmed : undefined,
-        comment: completeComment.trim() || undefined,
-      });
+      applyUpdated(
+        await completeCreativeRequest(requestId, {
+          driveLink: isSocialMediaHeadline ? driveLink.trim() : undefined,
+          responsePath: needsResponsePath ? responsePath.trim() : undefined,
+          imageLibraryConfirmed: isImageLibraryType ? imageLibraryConfirmed : undefined,
+          comment: completeComment.trim() || undefined,
+        }),
+      );
       showToast('Marked as completed', 'success');
       setCompleteComment('');
       setImageLibraryConfirmed(false);
@@ -354,7 +372,7 @@ export function CreativeRequestDetailPage() {
   async function handleApprove() {
     setSubmittingApproval('approve');
     try {
-      await approveCreativeRequest(requestId, approvalNote.trim() || undefined);
+      applyUpdated(await approveCreativeRequest(requestId, approvalNote.trim() || undefined));
       showToast('Approved', 'success');
       setApprovalNote('');
     } catch (err) {
@@ -368,7 +386,7 @@ export function CreativeRequestDetailPage() {
   async function handleUnapprove() {
     setSubmittingApproval('unapprove');
     try {
-      await unapproveCreativeRequest(requestId, approvalNote.trim());
+      applyUpdated(await unapproveCreativeRequest(requestId, approvalNote.trim()));
       showToast('Sent back for revision', 'success');
       setApprovalNote('');
     } catch (err) {
@@ -377,6 +395,15 @@ export function CreativeRequestDetailPage() {
       setSubmittingApproval(null);
       setConfirmAction(null);
     }
+  }
+
+  // Writes an action's returned request into the cache and refreshes its transitions — shared by
+  // runAction and the claim/name/complete/approve handlers so the page updates without waiting
+  // on SignalR.
+  function applyUpdated(updated: CreativeRequest) {
+    queryClient.setQueryData(queryKey, updated);
+    queryClient.invalidateQueries({ queryKey });
+    queryClient.invalidateQueries({ queryKey: ['creative-request-transitions', requestId] });
   }
 
   // Runs one lifecycle action, then refreshes the request and its transitions. Returns whether it
@@ -388,10 +415,7 @@ export function CreativeRequestDetailPage() {
   ): Promise<boolean> {
     setActionBusy(true);
     try {
-      const updated = await action();
-      queryClient.setQueryData(queryKey, updated);
-      queryClient.invalidateQueries({ queryKey });
-      queryClient.invalidateQueries({ queryKey: ['creative-request-transitions', requestId] });
+      applyUpdated(await action());
       showToast(successMessage, 'success');
       return true;
     } catch (err) {
@@ -436,6 +460,11 @@ export function CreativeRequestDetailPage() {
   }
 
   async function handleSaveDeliverable() {
+    // Only the drive link is a URL; a share-folder path (\\server\share) is plain text.
+    if (isSocialMediaHeadline && !isSafeHttpUrl(deliverableValue)) {
+      showToast('Enter a valid http(s) link', 'error');
+      return;
+    }
     await runAction(
       () => updateCreativeDeliverable(requestId, isSocialMediaHeadline ? { driveLink: deliverableValue } : { responsePath: deliverableValue }),
       'Delivery updated',
@@ -487,7 +516,7 @@ export function CreativeRequestDetailPage() {
               <div className="flex items-center gap-2 flex-wrap">
                 <Badge className={`${statusColors[request.status] ?? ''} gap-1.5 font-medium`}>
                   <span className={`h-1.5 w-1.5 rounded-full ${statusDotColors[request.status] ?? 'bg-current'}`} />
-                  {request.status}
+                  {CREATIVE_STATUS_LABEL[request.status] ?? request.status}
                 </Badge>
                 <Badge className={`${priorityColors[request.priority] ?? ''} gap-1.5 font-medium`}>
                   <Flag className="h-3 w-3" />
@@ -976,7 +1005,7 @@ function DeliveryCallout({
       </div>
       <div className="flex items-start gap-3">
         <div className="flex-1 min-w-0 text-sm font-medium text-gray-900 dark:text-gray-100 break-all">
-          {isLink ? (
+          {isLink && isSafeHttpUrl(value) ? (
             <a href={value} target="_blank" rel="noopener noreferrer" className="hover:underline">
               {value}
             </a>
@@ -1218,14 +1247,18 @@ function TypeSpecificDetails({
               <ul className="space-y-1">
                 {d.imageLinks.filter(Boolean).map((link, i) => (
                   <li key={i}>
-                    <a
-                      href={link}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="break-all text-sm text-primary hover:underline"
-                    >
-                      {link}
-                    </a>
+                    {isSafeHttpUrl(link) ? (
+                      <a
+                        href={link}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="break-all text-sm text-primary hover:underline"
+                      >
+                        {link}
+                      </a>
+                    ) : (
+                      <span className="break-all text-sm text-card-foreground">{link}</span>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -1244,9 +1277,10 @@ function TypeSpecificDetails({
 function ScreenPreview({ name, screens }: { name?: string; screens: CreativeScreen[] }) {
   const screen = screens.find((s) => s.name === name);
   if (!screen?.imageUrl) return null;
+  const safeHref = isSafeFileUrl(screen.imageUrl);
   return (
     <a
-      href={screen.imageUrl}
+      href={safeHref ? screen.imageUrl : undefined}
       target="_blank"
       rel="noopener noreferrer"
       className="group block w-full max-w-xs overflow-hidden rounded-lg border border-border transition-colors hover:border-primary/40"
@@ -1281,7 +1315,7 @@ function SpecRow({
   return (
     <p className="text-sm leading-relaxed">
       <span className="font-semibold text-card-foreground">{label}:</span>{' '}
-      {link ? (
+      {link && isSafeHttpUrl(value) ? (
         <a href={value} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline font-medium">
           {value}
         </a>
@@ -1323,7 +1357,7 @@ function ImageThumb({ label, file }: { label?: string; file: UploadedFileRef }) 
   const isImage = file.contentType?.startsWith('image/') ?? /\.(png|jpe?g|gif|webp|svg)$/i.test(file.name);
   return (
     <a
-      href={file.url}
+      href={isSafeFileUrl(file.url) ? file.url : undefined}
       target="_blank"
       rel="noopener noreferrer"
       className="group flex items-center gap-3 rounded-lg border border-border p-2.5 transition-colors hover:border-primary/40 hover:bg-muted/50"

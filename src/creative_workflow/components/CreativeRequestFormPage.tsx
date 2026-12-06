@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type Dispatch, type SetStateAction } from 'react';
 import { isAxiosError } from 'axios';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -12,7 +12,7 @@ import { Input } from '@/components/ui/input';
 import { TimePicker } from '@/components/ui/time-picker';
 import { BidiInput, BidiTextarea } from './BidiTextField';
 import { Button } from '@/components/ui/button';
-import { CreativeDocumentUploadField } from './CreativeDocumentUploadField';
+import { CreativeDocumentUploadField as BaseCreativeDocumentUploadField } from './CreativeDocumentUploadField';
 import { CreativeScreenPicker } from './CreativeScreenPicker';
 import {
   Field,
@@ -26,8 +26,11 @@ import {
   TypeTiles,
   type SegmentedOption,
 } from './CreativeFormParts';
-import { MultiFileUploadField } from '@/components/ui/multi-file-upload-field';
+import { MultiFileUploadField as BaseMultiFileUploadField } from '@/components/ui/multi-file-upload-field';
 import { useAuth } from '../../contexts/AuthContext';
+import { isSafeHttpUrl } from '../utils/safeUrl';
+import { getRequestLoadErrorMessage, shouldRetryRequestLoad } from '../utils/requestLoad';
+import { CreativeRequestLoadError } from './CreativeRequestLoadError';
 import { useToast } from '../../contexts/ToastContext';
 import {
   createCreativeRequest,
@@ -77,6 +80,21 @@ async function uploadSingle(file: File): Promise<string> {
   return uploadCreativeFormFile(file);
 }
 
+// The page tracks in-flight uploads so submit can be blocked until they finish. The upload
+// fields below are thin wrappers that report to this context, so the section forms don't have
+// to thread an extra prop through every level.
+const UploadingContext = createContext<(uploading: boolean) => void>(() => {});
+
+function MultiFileUploadField(props: ComponentProps<typeof BaseMultiFileUploadField>) {
+  const onUploadingChange = useContext(UploadingContext);
+  return <BaseMultiFileUploadField {...props} onUploadingChange={onUploadingChange} />;
+}
+
+function CreativeDocumentUploadField(props: ComponentProps<typeof BaseCreativeDocumentUploadField>) {
+  const onUploadingChange = useContext(UploadingContext);
+  return <BaseCreativeDocumentUploadField {...props} onUploadingChange={onUploadingChange} />;
+}
+
 // The backend returns a specific validation message on a 400, but a role check that fails
 // (Forbid()) sends an empty 403 with no body — without this, that case silently fell back to
 // a generic "something went wrong" with no indication it was actually a permissions problem.
@@ -113,6 +131,11 @@ export function CreativeRequestFormPage() {
   const [priority, setPriority] = useState<string>(CREATIVE_PRIORITY.Normal);
   const [program, setProgram] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [pendingUploads, setPendingUploads] = useState(0);
+  const handleUploadingChange = useCallback((uploading: boolean) => {
+    setPendingUploads((n) => Math.max(0, n + (uploading ? 1 : -1)));
+  }, []);
+  const uploadsInProgress = pendingUploads > 0;
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const [smData, setSmData] = useState<SocialMediaHeadlineData>({
@@ -136,10 +159,11 @@ export function CreativeRequestFormPage() {
   const presentationScreens = useMemo(() => screens.filter((s) => s.useForPresentation), [screens]);
 
   // Edit mode: load the existing request and seed the form from it exactly once.
-  const { data: editRequest } = useQuery({
+  const { data: editRequest, error: editLoadError } = useQuery({
     queryKey: ['creative-request', editId],
     queryFn: () => getCreativeRequest(editId!),
-    enabled: isEdit,
+    enabled: isEdit && Number.isFinite(editId),
+    retry: shouldRetryRequestLoad,
   });
   const seededRef = useRef(false);
   // Original schedule, so an unchanged (possibly already past) air date/time still passes validation.
@@ -241,15 +265,6 @@ export function CreativeRequestFormPage() {
     }
   }
 
-  function isValidUrl(value: string): boolean {
-    try {
-      const url = new URL(value);
-      return url.protocol === 'http:' || url.protocol === 'https:';
-    } catch {
-      return false;
-    }
-  }
-
   // Local calendar date (not UTC) so it lines up with the <input type="date"> value being compared.
   function todayLocalDateString(): string {
     const d = new Date();
@@ -284,7 +299,7 @@ export function CreativeRequestFormPage() {
         if (!smData.eventName) next['sm.eventName'] = 'Event Name is required.';
         if (!smData.eventLogos || smData.eventLogos.length === 0) next['sm.eventLogos'] = 'At least one Event Logo is required.';
         if (!smData.platform) next['sm.platform'] = 'Platform is required.';
-        if (smData.eventDriveLink?.trim() && !isValidUrl(smData.eventDriveLink.trim())) {
+        if (smData.eventDriveLink?.trim() && !isSafeHttpUrl(smData.eventDriveLink.trim())) {
           next['sm.eventDriveLink'] = 'Enter a valid link starting with https://';
         }
       }
@@ -362,7 +377,7 @@ export function CreativeRequestFormPage() {
     if (requestType === CREATIVE_REQUEST_TYPE.SpecialRequest) {
       if (!specialData.description) next['special.description'] = 'Description is required.';
       specialData.imageLinks.forEach((link, i) => {
-        if (link.trim() && !isValidUrl(link.trim())) {
+        if (link.trim() && !isSafeHttpUrl(link.trim())) {
           next[`special.imageLinks.${i}`] = 'Enter a valid URL (e.g. https://...).';
         }
       });
@@ -371,6 +386,7 @@ export function CreativeRequestFormPage() {
   }
 
   async function handleSubmit() {
+    if (uploadsInProgress) return;
     const validationErrors = validate();
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors);
@@ -419,6 +435,12 @@ export function CreativeRequestFormPage() {
     }
   }
 
+  if (isEdit && !Number.isFinite(editId)) {
+    return <CreativeRequestLoadError message="Request not found" />;
+  }
+  if (isEdit && !editRequest && editLoadError) {
+    return <CreativeRequestLoadError message={getRequestLoadErrorMessage(editLoadError)} />;
+  }
   if (isEdit && !editRequest) {
     return (
       <div className="flex justify-center py-16">
@@ -432,6 +454,7 @@ export function CreativeRequestFormPage() {
   const submitBusyLabel = isEdit ? 'Saving...' : 'Submitting...';
 
   return (
+    <UploadingContext.Provider value={handleUploadingChange}>
     <div className="max-w-5xl mx-auto space-y-6 relative">
       {submitting && (
         <div className="fixed inset-0 bg-background/80 backdrop-blur-sm z-50 flex items-center justify-center">
@@ -471,10 +494,11 @@ export function CreativeRequestFormPage() {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {uploadsInProgress && <span className="text-xs text-muted-foreground">Uploading…</span>}
           <Button variant="outline" size="sm" onClick={() => navigate(backPath)} disabled={submitting}>
             Cancel
           </Button>
-          <Button size="sm" className="gap-1.5" onClick={handleSubmit} disabled={submitting}>
+          <Button size="sm" className="gap-1.5" onClick={handleSubmit} disabled={submitting || uploadsInProgress}>
             {submitting ? (
               <>
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -620,10 +644,11 @@ export function CreativeRequestFormPage() {
         <CardContent className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3 p-4">
           <p className="text-sm text-muted-foreground">Fields marked * are required.</p>
           <div className="flex items-center gap-2">
+            {uploadsInProgress && <span className="text-xs text-muted-foreground">Uploading…</span>}
             <Button variant="outline" size="sm" onClick={() => navigate(backPath)} disabled={submitting}>
               Cancel
             </Button>
-            <Button size="sm" className="gap-1.5" onClick={handleSubmit} disabled={submitting}>
+            <Button size="sm" className="gap-1.5" onClick={handleSubmit} disabled={submitting || uploadsInProgress}>
               {submitting ? (
                 <>
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -640,6 +665,7 @@ export function CreativeRequestFormPage() {
         </CardContent>
       </Card>
     </div>
+    </UploadingContext.Provider>
   );
 }
 
@@ -862,7 +888,7 @@ function SocialMediaHeadlineForm({
   errors,
 }: {
   data: SocialMediaHeadlineData;
-  onChange: (d: SocialMediaHeadlineData) => void;
+  onChange: Dispatch<SetStateAction<SocialMediaHeadlineData>>;
   errors: Record<string, string>;
 }) {
   return (
@@ -939,7 +965,7 @@ function SocialMediaHeadlineForm({
                 id="event-logo"
                 label="Event Logo(s)"
                 value={data.eventLogos ?? []}
-                onChange={(eventLogos) => onChange({ ...data, eventLogos })}
+                onChange={(eventLogos) => onChange((d) => ({ ...d, eventLogos }))}
                 onUpload={uploadSingle}
                 accept="image/*"
               />
@@ -1017,7 +1043,7 @@ function SocialMediaHeadlineForm({
             <div className="space-y-6">
               <SectionListEditor
                 sections={data.sections ?? []}
-                onChange={(sections) => onChange({ ...data, sections })}
+                onChange={(update) => onChange((d) => ({ ...d, sections: update(d.sections ?? []) }))}
                 errors={errors}
               />
               <PlatformField
@@ -1048,7 +1074,7 @@ function SocialMediaHeadlineForm({
                     label="Background Image"
                     required
                     value={data.backgroundImage}
-                    onChange={(ref) => onChange({ ...data, backgroundImage: ref ?? undefined })}
+                    onChange={(ref) => onChange((d) => ({ ...d, backgroundImage: ref ?? undefined }))}
                     accept="image/*"
                   />
                 </Field>
@@ -1150,17 +1176,18 @@ function SectionListEditor({
   errors,
 }: {
   sections: CreativeSection[];
-  onChange: (sections: CreativeSection[]) => void;
+  // Takes an updater so async upload results apply to the latest list, not a stale snapshot.
+  onChange: (update: (prev: CreativeSection[]) => CreativeSection[]) => void;
   errors: Record<string, string>;
 }) {
   function updateAt(i: number, patch: Partial<(typeof sections)[number]>) {
-    onChange(sections.map((s, idx) => (idx === i ? { ...s, ...patch } : s)));
+    onChange((prev) => prev.map((s, idx) => (idx === i ? { ...s, ...patch } : s)));
   }
   function removeAt(i: number) {
-    onChange(sections.filter((_, idx) => idx !== i));
+    onChange((prev) => prev.filter((_, idx) => idx !== i));
   }
   function add() {
-    onChange([...sections, { content: '' }]);
+    onChange((prev) => [...prev, { content: '' }]);
   }
 
   return (
@@ -1226,7 +1253,7 @@ function NewsHeadlineForm({
   errors,
 }: {
   data: NewsHeadlineData;
-  onChange: (d: NewsHeadlineData) => void;
+  onChange: Dispatch<SetStateAction<NewsHeadlineData>>;
   screens: CreativeScreen[];
   errors: Record<string, string>;
 }) {
@@ -1269,7 +1296,7 @@ function NewsHeadlineForm({
               id="news-reference-images"
               label="Reference Images (optional)"
               value={data.referenceImages ?? []}
-              onChange={(referenceImages) => onChange({ ...data, referenceImages })}
+              onChange={(referenceImages) => onChange((d) => ({ ...d, referenceImages }))}
               onUpload={uploadSingle}
               accept="image/*"
             />
@@ -1277,7 +1304,7 @@ function NewsHeadlineForm({
               id="news-logos"
               label="Logos (optional)"
               value={data.logos ?? []}
-              onChange={(logos) => onChange({ ...data, logos })}
+              onChange={(logos) => onChange((d) => ({ ...d, logos }))}
               onUpload={uploadSingle}
               accept="image/*"
             />
@@ -1285,7 +1312,7 @@ function NewsHeadlineForm({
               id="news-flags"
               label="Flags (optional)"
               value={data.flags ?? []}
-              onChange={(flags) => onChange({ ...data, flags })}
+              onChange={(flags) => onChange((d) => ({ ...d, flags }))}
               onUpload={uploadSingle}
               accept="image/*"
             />
@@ -1314,7 +1341,7 @@ function ProgramVideoWallForm({
   errors,
 }: {
   data: ProgramVideoWallData;
-  onChange: (d: ProgramVideoWallData) => void;
+  onChange: Dispatch<SetStateAction<ProgramVideoWallData>>;
   program: string;
   onProgramChange: (p: string) => void;
   programs: { id: number; name: string }[];
@@ -1322,13 +1349,13 @@ function ProgramVideoWallForm({
   errors: Record<string, string>;
 }) {
   function addSlide() {
-    onChange({ ...data, slides: [...data.slides, { content: '' }] });
+    onChange((d) => ({ ...d, slides: [...d.slides, { content: '' }] }));
   }
   function updateSlide(i: number, patch: Partial<ProgramVideoWallSlide>) {
-    onChange({ ...data, slides: data.slides.map((s, idx) => (idx === i ? { ...s, ...patch } : s)) });
+    onChange((d) => ({ ...d, slides: d.slides.map((s, idx) => (idx === i ? { ...s, ...patch } : s)) }));
   }
   function removeSlide(i: number) {
-    onChange({ ...data, slides: data.slides.filter((_, idx) => idx !== i) });
+    onChange((d) => ({ ...d, slides: d.slides.filter((_, idx) => idx !== i) }));
   }
 
   return (
@@ -1429,7 +1456,7 @@ function VideoWallPresentationForm({
   errors,
 }: {
   data: VideoWallPresentationData;
-  onChange: (d: VideoWallPresentationData) => void;
+  onChange: Dispatch<SetStateAction<VideoWallPresentationData>>;
   program: string;
   onProgramChange: (p: string) => void;
   programs: { id: number; name: string }[];
@@ -1437,13 +1464,13 @@ function VideoWallPresentationForm({
   errors: Record<string, string>;
 }) {
   function addSlide() {
-    onChange({ ...data, slides: [...data.slides, { content: '' }] });
+    onChange((d) => ({ ...d, slides: [...d.slides, { content: '' }] }));
   }
   function updateSlide(i: number, patch: Partial<ProgramVideoWallSlide>) {
-    onChange({ ...data, slides: data.slides.map((s, idx) => (idx === i ? { ...s, ...patch } : s)) });
+    onChange((d) => ({ ...d, slides: d.slides.map((s, idx) => (idx === i ? { ...s, ...patch } : s)) }));
   }
   function removeSlide(i: number) {
-    onChange({ ...data, slides: data.slides.filter((_, idx) => idx !== i) });
+    onChange((d) => ({ ...d, slides: d.slides.filter((_, idx) => idx !== i) }));
   }
 
   return (
@@ -1536,20 +1563,20 @@ function FillerForm({
   errors,
 }: {
   data: FillerData;
-  onChange: (d: FillerData) => void;
+  onChange: Dispatch<SetStateAction<FillerData>>;
   program: string;
   onProgramChange: (p: string) => void;
   programs: { id: number; name: string }[];
   errors: Record<string, string>;
 }) {
   function addSection() {
-    onChange({ ...data, sections: [...data.sections, { title: '', description: '' }] });
+    onChange((d) => ({ ...d, sections: [...d.sections, { title: '', description: '' }] }));
   }
   function updateAt(i: number, patch: Partial<FillerSection>) {
-    onChange({ ...data, sections: data.sections.map((s, idx) => (idx === i ? { ...s, ...patch } : s)) });
+    onChange((d) => ({ ...d, sections: d.sections.map((s, idx) => (idx === i ? { ...s, ...patch } : s)) }));
   }
   function removeAt(i: number) {
-    onChange({ ...data, sections: data.sections.filter((_, idx) => idx !== i) });
+    onChange((d) => ({ ...d, sections: d.sections.filter((_, idx) => idx !== i) }));
   }
 
   return (

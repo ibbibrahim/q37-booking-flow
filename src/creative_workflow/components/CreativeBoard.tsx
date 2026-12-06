@@ -11,7 +11,7 @@ import {
   CREATIVE_REQUEST_TYPE_LABEL,
   type CreativeRequestListItem,
 } from '../types/creative';
-import { STATUS_TONES, type CreativeSharedFilters } from '../utils/creativeList';
+import { CREATIVE_STATUS_LABEL, STATUS_TONES, type CreativeSharedFilters } from '../utils/creativeList';
 
 interface BoardColumnConfig {
   id: string;
@@ -20,17 +20,18 @@ interface BoardColumnConfig {
   tone: Tone;
 }
 
-/** Lifecycle order: Submitted -> (NeedsRevision <-> Submitted) -> Completed -> Approved (terminal). */
+/** Lifecycle order: Submitted -> (NeedsRevision <-> Submitted) -> Completed -> Approved (terminal); Cancelled last. */
 const BOARD_COLUMNS: BoardColumnConfig[] = [
   { id: 'submitted', title: 'Submitted', status: CREATIVE_REQUEST_STATUS.Submitted, tone: STATUS_TONES.Submitted },
   {
     id: 'needs-revision',
-    title: 'Needs Revision',
+    title: CREATIVE_STATUS_LABEL.NeedsRevision,
     status: CREATIVE_REQUEST_STATUS.NeedsRevision,
     tone: STATUS_TONES.NeedsRevision,
   },
   { id: 'completed', title: 'Completed', status: CREATIVE_REQUEST_STATUS.Completed, tone: STATUS_TONES.Completed },
   { id: 'approved', title: 'Approved', status: CREATIVE_REQUEST_STATUS.Approved, tone: STATUS_TONES.Approved },
+  { id: 'cancelled', title: 'Cancelled', status: CREATIVE_REQUEST_STATUS.Cancelled, tone: STATUS_TONES.Cancelled },
 ];
 
 const PRIORITY_LEVEL: Record<string, 'urgent' | 'normal'> = {
@@ -99,6 +100,7 @@ function CreativeBoardCard({
   return (
     <BoardCard
       onClick={() => onOpen(request)}
+      dimmed={request.status === CREATIVE_REQUEST_STATUS.Cancelled}
       title={request.title}
       subtitle={request.program ?? undefined}
       chips={

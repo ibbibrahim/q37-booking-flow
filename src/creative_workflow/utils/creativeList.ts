@@ -10,6 +10,15 @@ export const STATUS_TONES: Record<string, Tone> = {
   Cancelled: 'muted',
 };
 
+/** Display-only labels; the raw status values are what the API sends and receives. */
+export const CREATIVE_STATUS_LABEL: Record<string, string> = {
+  Submitted: 'Submitted',
+  Completed: 'Completed',
+  NeedsRevision: 'Needs Revision',
+  Approved: 'Approved',
+  Cancelled: 'Cancelled',
+};
+
 export const PRIORITY_TONES: Record<string, Tone> = {
   Normal: 'muted',
   Urgent: 'destructive',

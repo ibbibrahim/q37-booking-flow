@@ -27,6 +27,7 @@ export function MultiFileUploadField({
   onUpload,
   accept = 'image/*,.pdf',
   multiple = true,
+  onUploadingChange,
 }: {
   id: string;
   label: string;
@@ -35,31 +36,41 @@ export function MultiFileUploadField({
   onUpload: (file: File) => Promise<string>;
   accept?: string;
   multiple?: boolean;
+  /** Optional: notified with true when an upload starts and false when it ends (success or failure). */
+  onUploadingChange?: (uploading: boolean) => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Always holds the latest list, so an upload that finishes after the parent re-rendered
+  // (or after another upload in this field finished) merges into current state, not a stale closure.
+  const valueRef = useRef(value);
+  valueRef.current = value;
 
   async function handleFilesSelected(files: FileList) {
     setError(null);
     setUploading(true);
+    onUploadingChange?.(true);
     try {
       const uploaded: UploadedFileRef[] = [];
       for (const file of Array.from(files)) {
         const url = await onUpload(file);
         uploaded.push({ url, name: file.name, sizeBytes: file.size, contentType: file.type });
       }
-      onChange(multiple ? [...value, ...uploaded] : uploaded);
+      const next = multiple ? [...valueRef.current, ...uploaded] : uploaded;
+      valueRef.current = next;
+      onChange(next);
     } catch {
       setError('Upload failed. Please try again.');
     } finally {
+      onUploadingChange?.(false);
       setUploading(false);
       if (inputRef.current) inputRef.current.value = '';
     }
   }
 
   function removeAt(index: number) {
-    onChange(value.filter((_, i) => i !== index));
+    onChange(valueRef.current.filter((_, i) => i !== index));
   }
 
   return (

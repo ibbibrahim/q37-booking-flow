@@ -29,7 +29,7 @@ import { useToast } from '../../contexts/ToastContext';
 import { getApiErrorMessage } from '../../utils/apiError';
 import { getVizrtCleanupList, listCreativeRequests } from '../services/creativeApi';
 import { exportVizrtCleanupList } from '../utils/vizrtCleanupExport';
-import { PRIORITY_TONES, STATUS_TONES, buildCreativeListFilters } from '../utils/creativeList';
+import { CREATIVE_STATUS_LABEL, PRIORITY_TONES, STATUS_TONES, buildCreativeListFilters } from '../utils/creativeList';
 import { CreativeBoard } from './CreativeBoard';
 import { useCreativeRequestChanged } from '../hooks/useCreativeRequestChanged';
 import {
@@ -257,7 +257,7 @@ export function CreativeRequestListPage() {
               <SelectContent>
                 {STATUS_OPTIONS.map((s) => (
                   <SelectItem key={s} value={s}>
-                    {s === 'All' ? 'All statuses' : s}
+                    {s === 'All' ? 'All statuses' : (CREATIVE_STATUS_LABEL[s] ?? s)}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -364,7 +364,7 @@ export function CreativeRequestListPage() {
                       {CREATIVE_REQUEST_TYPE_LABEL[r.requestType] ?? r.requestType}
                     </TableCell>
                     <TableCell className="py-3">
-                      <StatusPill tone={STATUS_TONES[r.status] ?? 'muted'}>{r.status}</StatusPill>
+                      <StatusPill tone={STATUS_TONES[r.status] ?? 'muted'}>{CREATIVE_STATUS_LABEL[r.status] ?? r.status}</StatusPill>
                     </TableCell>
                     <TableCell className="py-3">
                       <StatusPill tone={PRIORITY_TONES[r.priority] ?? 'muted'} ping={r.priority === 'Urgent'}>
