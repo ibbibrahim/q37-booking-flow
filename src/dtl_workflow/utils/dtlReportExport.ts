@@ -14,6 +14,8 @@ import {
   TextRun,
   WidthType,
 } from 'docx';
+import * as pdfjsLib from 'pdfjs-dist';
+import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { DtlBookingReport, DtlBookingReportEntry } from '../types/dtl';
 import qbcLightUrl from '../../assets/QBC-light.png';
 import qbcLightArUrl from '../../assets/QBC-light-ar.png';
@@ -103,6 +105,78 @@ async function fetchAsArrayBuffer(url: string): Promise<ArrayBuffer | null> {
     const res = await fetch(url);
     if (!res.ok) return null;
     return await res.arrayBuffer();
+  } catch {
+    return null;
+  }
+}
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
+
+// Longest edge of an image embedded in the Excel export. Full-size phone photos are
+// several MB each; 1600px keeps a passport/IBAN legible when enlarged in Excel while
+// keeping the workbook a reasonable size.
+const EMBED_MAX_EDGE_PX = 1600;
+
+interface EmbeddableImage {
+  buffer: ArrayBuffer;
+  width: number;
+  height: number;
+}
+
+async function renderPdfFirstPage(data: ArrayBuffer): Promise<HTMLCanvasElement> {
+  const loadingTask = pdfjsLib.getDocument({ data });
+  try {
+    const pdf = await loadingTask.promise;
+    const page = await pdf.getPage(1);
+    const base = page.getViewport({ scale: 1 });
+    const scale = EMBED_MAX_EDGE_PX / Math.max(base.width, base.height);
+    const viewport = page.getViewport({ scale });
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(viewport.width);
+    canvas.height = Math.round(viewport.height);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas 2D context unavailable');
+    await page.render({ canvas, canvasContext: ctx, viewport }).promise;
+    return canvas;
+  } finally {
+    await loadingTask.destroy();
+  }
+}
+
+async function drawImageToCanvas(blob: Blob): Promise<HTMLCanvasElement> {
+  const bitmap = await createImageBitmap(blob);
+  try {
+    const scale = Math.min(1, EMBED_MAX_EDGE_PX / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas 2D context unavailable');
+    ctx.fillStyle = '#ffffff'; // JPEG has no alpha — flatten transparent PNGs onto white
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    return canvas;
+  } finally {
+    bitmap.close();
+  }
+}
+
+/**
+ * Downloads a (signed) document URL and converts it into JPEG bytes that can be embedded
+ * in a workbook, so the exported file never depends on the short-lived link. Images are
+ * re-encoded (handles PNG/JPEG/WebP and wrong extensions); PDFs become an image of page 1.
+ * Returns null when the file can't be fetched or decoded (e.g. HEIC, or a CORS failure).
+ */
+async function loadEmbeddableImage(url: string): Promise<EmbeddableImage | null> {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    const isPdf = blob.type === 'application/pdf' || /\.pdf$/i.test(new URL(url).pathname);
+    const canvas = isPdf ? await renderPdfFirstPage(await blob.arrayBuffer()) : await drawImageToCanvas(blob);
+    const jpeg = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+    if (!jpeg) return null;
+    return { buffer: await jpeg.arrayBuffer(), width: canvas.width, height: canvas.height };
   } catch {
     return null;
   }
@@ -366,22 +440,29 @@ export async function exportDtlReportToExcel(report: DtlBookingReport): Promise<
     right: { style: 'thin' as const, color: { argb: 'FFD1D5DB' } },
   };
 
-  async function addLinkOrImage(rowNum: number, colNum: number, link: string | null, asThumb: boolean) {
+  // Display box for embedded documents. The full image (up to EMBED_MAX_EDGE_PX) is stored
+  // in the workbook, so it can be enlarged in Excel; this is only the on-sheet size.
+  const THUMB_BOX_PX = { width: 90, height: 70 };
+  const IMAGE_ROW_HEIGHT_PT = 60;
+
+  // The links are short-lived signed URLs, so the image itself is embedded — the
+  // downloaded workbook must not depend on the link. A hyperlink is only a fallback
+  // for files that can't be decoded, and it will stop working once the signature expires.
+  async function addEmbeddedImage(rowNum: number, colNum: number, link: string | null) {
     const cell = sheet.getCell(rowNum, colNum);
     if (!link) {
       cell.value = '—';
       return;
     }
-    if (asThumb) {
-      const buf = await fetchAsArrayBuffer(link);
-      if (buf) {
-        const imgId = workbook.addImage({ buffer: buf, extension: 'png' });
-        sheet.addImage(imgId, {
-          tl: { col: colNum - 1 + 0.1, row: rowNum - 1 + 0.1 },
-          ext: { width: 28, height: 28 },
-        });
-        return;
-      }
+    const img = await loadEmbeddableImage(link);
+    if (img) {
+      const scale = Math.min(THUMB_BOX_PX.width / img.width, THUMB_BOX_PX.height / img.height);
+      const imgId = workbook.addImage({ buffer: img.buffer, extension: 'jpeg' });
+      sheet.addImage(imgId, {
+        tl: { col: colNum - 1 + 0.1, row: rowNum - 1 + 0.1 },
+        ext: { width: Math.round(img.width * scale), height: Math.round(img.height * scale) },
+      });
+      return;
     }
     cell.value = { text: 'View', hyperlink: link };
     cell.font = { color: { argb: 'FF1D4ED8' }, underline: true };
@@ -399,16 +480,18 @@ export async function exportDtlReportToExcel(report: DtlBookingReport): Promise<
     sheet.getCell(rowIndex, 6).value = r.amount;
     sheet.getCell(rowIndex, 7).value = '';
 
-    await addLinkOrImage(rowIndex, 8, r.imageLink, true);
-    await addLinkOrImage(rowIndex, 9, r.passportLink, false);
-    await addLinkOrImage(rowIndex, 10, r.ibanLink, false);
+    await Promise.all([
+      addEmbeddedImage(rowIndex, 8, r.imageLink),
+      addEmbeddedImage(rowIndex, 9, r.passportLink),
+      addEmbeddedImage(rowIndex, 10, r.ibanLink),
+    ]);
 
     for (let c = 1; c <= lastCol; c++) {
       const cell = sheet.getCell(rowIndex, c);
       cell.border = thinBorder;
       if (c !== 5) cell.alignment = cell.alignment ?? { horizontal: 'center', vertical: 'middle' };
     }
-    sheet.getRow(rowIndex).height = 32;
+    sheet.getRow(rowIndex).height = IMAGE_ROW_HEIGHT_PT;
     currentRow += 1;
   }
 
@@ -427,7 +510,7 @@ export async function exportDtlReportToExcel(report: DtlBookingReport): Promise<
 
   sheet.columns = [
     { width: 6 }, { width: 22 }, { width: 12 }, { width: 18 },
-    { width: 34 }, { width: 16 }, { width: 16 }, { width: 10 }, { width: 12 }, { width: 12 },
+    { width: 34 }, { width: 16 }, { width: 16 }, { width: 14 }, { width: 14 }, { width: 14 },
   ];
 
   const buf = await workbook.xlsx.writeBuffer();
