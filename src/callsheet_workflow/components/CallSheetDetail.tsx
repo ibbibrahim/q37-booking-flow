@@ -633,15 +633,24 @@ export const CallSheetDetail: React.FC = () => {
                     </div>
                   </div>
                 </div>
-                {/* <div>
-                  <div className="flex items-center gap-2 text-xs text-muted-foreground mb-2">
-                    <Clock size={14} />
-                    <span>Last updated</span>
+                {callSheet.updatedBy && (
+                  <div className="flex items-start gap-3">
+                    <div className="flex items-center justify-center w-7 h-7 rounded-full bg-muted shrink-0 mt-0.5">
+                      <Clock className="h-3.5 w-3.5 text-muted-foreground" />
+                    </div>
+                    <div>
+                      <div className="text-xs text-muted-foreground mb-0.5">Last edited</div>
+                      <div className="text-sm text-card-foreground">
+                        {new Date(callSheet.updatedAt).toLocaleString()}
+                      </div>
+                      {callSheet.updatedByUser && (
+                        <div className="text-xs text-muted-foreground mt-0.5">
+                          by {callSheet.updatedByUser.displayName || callSheet.updatedByUser.username}
+                        </div>
+                      )}
+                    </div>
                   </div>
-                  <div className="text-sm text-card-foreground">
-                    {new Date(callSheet.updatedAt).toLocaleString()}
-                  </div>
-                </div> */}
+                )}
               </div>
             </div>
           </div>

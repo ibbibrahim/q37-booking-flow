@@ -109,6 +109,13 @@ export interface CallSheetRequest {
   };
   createdAt: string;
   updatedAt: string;
+  updatedBy?: string | null;
+  updatedByUser?: {
+    id: number;
+    username: string;
+    displayName: string | null;
+    email: string | null;
+  } | null;
 }
 
 // -----------------------------
