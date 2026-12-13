@@ -1,3 +1,5 @@
+import { findCountryByName, findCountryByNationality } from './countries';
+
 export const qatariFirstNames = [
   'Ahmed', 'Mohammed', 'Khalid', 'Abdullah', 'Rashid', 'Hamad', 'Jassim', 'Nasser',
   'Fahad', 'Saoud', 'Sara', 'Fatima', 'Maryam', 'Noor', 'Aisha', 'Reem', 'Alanoud', 'Shaikha',
@@ -75,6 +77,8 @@ export const jobTitlesByDepartment: Record<number, string[]> = {
 export function nationalityAr(value: string | null | undefined): string | null | undefined {
   const v = value?.trim().toLowerCase();
   if (!v) return value;
+  const known = findCountryByNationality(v)?.nationalityAr ?? findCountryByName(v)?.nationalityAr;
+  if (known) return known;
   const match =
     nationalities.find((n) => n.name.toLowerCase() === v) ??
     (v.length >= 4

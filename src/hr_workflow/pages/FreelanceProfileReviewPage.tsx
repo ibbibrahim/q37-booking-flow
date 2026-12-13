@@ -138,7 +138,7 @@ export function FreelanceProfileReviewPage() {
               {submissions.map((s) => (
                 <TableRow key={s.id} className={DATA_TABLE_ROW}>
                   <TableCell className="py-3 font-medium text-foreground">{s.fullNameEn}</TableCell>
-                  <TableCell className="py-3 tabular-nums">{s.qid}</TableCell>
+                  <TableCell className="py-3 tabular-nums">{s.qid ?? '—'}</TableCell>
                   <TableCell className="py-3 text-muted-foreground">{s.matchedEmployeeName ?? '—'}</TableCell>
                   <TableCell className="py-3"><StatusPill tone={STATUS_TONE[s.status] ?? 'muted'}>{s.status}</StatusPill></TableCell>
                   <TableCell className="py-3 text-muted-foreground">{formatDate(s.createdAt)}</TableCell>
@@ -160,7 +160,7 @@ export function FreelanceProfileReviewPage() {
             <div className="p-5 border-b border-border flex items-start justify-between gap-3">
               <div>
                 <h3 className="text-lg font-bold text-foreground">{detail?.fullNameEn ?? 'Loading…'}</h3>
-                <p className="text-sm text-muted-foreground mt-0.5">QID {detail?.qid}</p>
+                <p className="text-sm text-muted-foreground mt-0.5">QID {detail?.qid ?? 'Not provided yet'}</p>
               </div>
               <Button variant="outline" size="icon" onClick={closeDetail}><XCircle size={16} /></Button>
             </div>
@@ -198,7 +198,12 @@ export function FreelanceProfileReviewPage() {
                     <div>
                       <p className="text-xs font-semibold text-muted-foreground mb-1">EDUCATION</p>
                       {detail.education.map((e) => (
-                        <p key={e.id} className="text-xs">{e.qualificationLevel} — {fileLink('file', e.fileUrl)}</p>
+                        <div key={e.id}>
+                          <p className="text-xs">{e.qualificationLevel} — {fileLink('file', e.fileUrl)}</p>
+                          {e.translatedFileUrl && (
+                            <p className="text-xs">{e.qualificationLevel} — Arabic translation — {fileLink('file', e.translatedFileUrl)}</p>
+                          )}
+                        </div>
                       ))}
                     </div>
                   )}
@@ -241,7 +246,7 @@ export function FreelanceProfileReviewPage() {
                           <SelectTrigger><SelectValue placeholder="New hire — no employee record yet" /></SelectTrigger>
                           <SelectContent>
                             {employees.map((e) => (
-                              <SelectItem key={e.id} value={String(e.id)}>{e.fullNameEn} (QID {e.qid})</SelectItem>
+                              <SelectItem key={e.id} value={String(e.id)}>{e.fullNameEn} (QID {e.qid ?? '—'})</SelectItem>
                             ))}
                           </SelectContent>
                         </Select>

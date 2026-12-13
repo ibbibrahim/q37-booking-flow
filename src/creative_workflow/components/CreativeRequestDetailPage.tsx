@@ -47,7 +47,7 @@ import { ScreenThumb } from './CreativeScreenPicker';
 import { CreativeRequestLoadError } from './CreativeRequestLoadError';
 import { CREATIVE_STATUS_LABEL } from '../utils/creativeList';
 import { getRequestLoadErrorMessage, shouldRetryRequestLoad } from '../utils/requestLoad';
-import { isSafeFileUrl, isSafeHttpUrl } from '../utils/safeUrl';
+import { isSafeFileUrl, isSafeHttpUrl, isUncPath, toSharedNetworkPath } from '../utils/safeUrl';
 import {
   CREATIVE_REQUEST_STATUS,
   CREATIVE_REQUEST_TYPE,
@@ -267,8 +267,11 @@ export function CreativeRequestDetailPage() {
   // at the top of the page instead of buried as one more line in the spec list below.
   const deliverable = isSocialMediaHeadline
     ? typeData?.driveLink
-      ? { label: 'Drive Link', value: typeData.driveLink as string, icon: Link2, isLink: true,
-          tooltip: 'Where the finished graphics were uploaded for Social Media to review.' }
+      ? isSafeHttpUrl(typeData.driveLink as string)
+        ? { label: 'Drive Link', value: typeData.driveLink as string, icon: Link2, isLink: true,
+            tooltip: 'Where the finished graphics were uploaded for Social Media to review.' }
+        : { label: 'Shared Folder Path', value: typeData.driveLink as string, icon: FolderOpen, isLink: false,
+            tooltip: 'Where the finished graphics were saved on the shared folder. Copy and paste into File Explorer.' }
       : null
     : needsResponsePath
       ? typeData?.responsePath
@@ -313,12 +316,13 @@ export function CreativeRequestDetailPage() {
 
   async function handleCompleteSubmit() {
     if (!request) return;
-    if (isSocialMediaHeadline && !driveLink.trim()) {
+    const deliveryLink = toSharedNetworkPath(driveLink);
+    if (isSocialMediaHeadline && !deliveryLink) {
       showToast('A drive link is required to mark this request complete', 'error');
       return;
     }
-    if (isSocialMediaHeadline && !isSafeHttpUrl(driveLink.trim())) {
-      showToast('Enter a valid http(s) link', 'error');
+    if (isSocialMediaHeadline && !isSafeHttpUrl(deliveryLink) && !isUncPath(deliveryLink)) {
+      showToast('Enter a OneDrive link or a shared-folder path', 'error');
       return;
     }
     if (needsResponsePath && !responsePath.trim()) {
@@ -334,11 +338,12 @@ export function CreativeRequestDetailPage() {
       return;
     }
 
+    if (isSocialMediaHeadline) setDriveLink(deliveryLink);
     setCompleting(true);
     try {
       applyUpdated(
         await completeCreativeRequest(requestId, {
-          driveLink: isSocialMediaHeadline ? driveLink.trim() : undefined,
+          driveLink: isSocialMediaHeadline ? deliveryLink : undefined,
           responsePath: needsResponsePath ? responsePath.trim() : undefined,
           imageLibraryConfirmed: isImageLibraryType ? imageLibraryConfirmed : undefined,
           comment: completeComment.trim() || undefined,
@@ -460,13 +465,16 @@ export function CreativeRequestDetailPage() {
   }
 
   async function handleSaveDeliverable() {
-    // Only the drive link is a URL; a share-folder path (\\server\share) is plain text.
-    if (isSocialMediaHeadline && !isSafeHttpUrl(deliverableValue)) {
-      showToast('Enter a valid http(s) link', 'error');
+    // The drive link may be a URL or a shared-folder path (drive letters are converted to the network
+    // path); the response path is plain text.
+    const link = isSocialMediaHeadline ? toSharedNetworkPath(deliverableValue) : '';
+    if (isSocialMediaHeadline && !isSafeHttpUrl(link) && !isUncPath(link)) {
+      showToast('Enter a OneDrive link or a shared-folder path', 'error');
       return;
     }
+    if (isSocialMediaHeadline) setDriveLink(link);
     await runAction(
-      () => updateCreativeDeliverable(requestId, isSocialMediaHeadline ? { driveLink: deliverableValue } : { responsePath: deliverableValue }),
+      () => updateCreativeDeliverable(requestId, isSocialMediaHeadline ? { driveLink: link } : { responsePath: deliverableValue }),
       'Delivery updated',
       'Could not update the delivery',
     );
@@ -702,26 +710,33 @@ export function CreativeRequestDetailPage() {
               </CardHeader>
               <CardContent className="space-y-4">
                 {hasEditableDeliverable && (
-                  <div className="flex items-end gap-2">
-                    <div className="flex-1 space-y-1.5">
-                      <Label htmlFor="delivery-value">
-                        {isSocialMediaHeadline ? 'Drive Link' : 'Response Path (share folder)'}
-                      </Label>
-                      <Input
-                        id="delivery-value"
-                        placeholder={isSocialMediaHeadline ? 'https://drive.google.com/…' : '\\\\share\\folder\\…'}
-                        value={isSocialMediaHeadline ? driveLink : responsePath}
-                        onChange={(e) => (isSocialMediaHeadline ? setDriveLink(e.target.value) : setResponsePath(e.target.value))}
-                        disabled={actionBusy}
-                      />
+                  <div className="space-y-1.5">
+                    <div className="flex items-end gap-2">
+                      <div className="flex-1 space-y-1.5">
+                        <Label htmlFor="delivery-value">
+                          {isSocialMediaHeadline ? 'Drive Link or Shared Folder Path' : 'Response Path (share folder)'}
+                        </Label>
+                        <Input
+                          id="delivery-value"
+                          placeholder={isSocialMediaHeadline ? 'https://… or Y:\\Creative-Department\\…' : '\\\\share\\folder\\…'}
+                          value={isSocialMediaHeadline ? driveLink : responsePath}
+                          onChange={(e) => (isSocialMediaHeadline ? setDriveLink(e.target.value) : setResponsePath(e.target.value))}
+                          disabled={actionBusy}
+                        />
+                      </div>
+                      <Button
+                        className="shrink-0"
+                        onClick={handleSaveDeliverable}
+                        disabled={actionBusy || !deliverableValue || deliverableValue === savedDeliverableValue}
+                      >
+                        {actionBusy ? 'Saving…' : 'Save'}
+                      </Button>
                     </div>
-                    <Button
-                      className="shrink-0"
-                      onClick={handleSaveDeliverable}
-                      disabled={actionBusy || !deliverableValue || deliverableValue === savedDeliverableValue}
-                    >
-                      {actionBusy ? 'Saving…' : 'Save'}
-                    </Button>
+                    {isSocialMediaHeadline && (
+                      <p className="text-xs text-muted-foreground">
+                      {'Folder paths are saved as \\\\172.20.120.51\\shares\\Creative-Department\\… so they open on every PC.'}
+                    </p>
+                    )}
                   </div>
                 )}
                 <Button variant="outline" className="w-full" disabled={actionBusy} onClick={() => setReasonAction('reopen')}>
@@ -740,13 +755,16 @@ export function CreativeRequestDetailPage() {
               <CardContent className="space-y-4">
                 {isSocialMediaHeadline && (
                   <div className="space-y-1.5">
-                    <Label htmlFor="drive-link">Drive Link</Label>
+                    <Label htmlFor="drive-link">Drive Link or Shared Folder Path</Label>
                     <Input
                       id="drive-link"
-                      placeholder="https://drive.google.com/…"
+                      placeholder={'https://… or Y:\\Creative-Department\\…'}
                       value={driveLink}
                       onChange={(e) => setDriveLink(e.target.value)}
                     />
+                    <p className="text-xs text-muted-foreground">
+                      {'Folder paths are saved as \\\\172.20.120.51\\shares\\Creative-Department\\… so they open on every PC.'}
+                    </p>
                   </div>
                 )}
                 {needsResponsePath && (

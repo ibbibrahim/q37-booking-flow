@@ -9,7 +9,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useToast } from '@/contexts/ToastContext';
 import { getApiErrorMessage } from '@/utils/apiError';
-import { nationalities } from '../data/nameData';
+import { matchNationality } from '../data/countries';
+import { NationalitySelect } from '../components/CountrySelect';
 import qidSample from '@/assets/qid-holder.jpg';
 import { hrApi } from '../api/hrApi';
 import { QidScanningModal } from '../components/QidScanningModal';
@@ -20,20 +21,6 @@ import type { CreateHrEmployeeDto, HrContractType, HrEmployee, HrQidScanResult }
 const MAX_PROFILE_PICTURE_BYTES = 5 * 1024 * 1024;
 const ALLOWED_PROFILE_PICTURE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const ALLOWED_QID_SCAN_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
-
-// The QID prints the country name ("PAKISTAN"), while our nationality list uses
-// demonyms ("Pakistani") — this heuristic bridges the common cases (most demonyms
-// share a prefix with the country name). Falls back to the raw scanned value when
-// nothing matches, which the Select below already renders safely.
-function matchNationality(rawCountryName: string): string {
-  const needle = rawCountryName.trim().toLowerCase();
-  if (!needle) return rawCountryName;
-  const match = nationalities.find((n) => {
-    const name = n.name.toLowerCase();
-    return name.startsWith(needle) || needle.startsWith(name);
-  });
-  return match ? match.name : rawCountryName;
-}
 
 function fileExtension(name: string): string {
   const i = name.lastIndexOf('.');
@@ -82,6 +69,7 @@ function emptyForm(contractType: HrContractType, firstDepartmentId: number): Cre
     monthlyRate: 0,
     status: 'Active',
     statusNote: '',
+    statusEffectiveDate: '',
     reward: '',
   };
 }
@@ -113,7 +101,7 @@ function toForm(employee: HrEmployee): CreateHrEmployeeDto {
     maritalStatus: employee.maritalStatus,
     educationLevel: employee.educationLevel ?? '',
     fieldOfStudy: employee.fieldOfStudy ?? '',
-    qid: employee.qid,
+    qid: employee.qid ?? '',
     qidExpiry: toDateInputValue(employee.qidExpiry),
     passportNumber: employee.passportNumber ?? '',
     passportExpiry: toDateInputValue(employee.passportExpiry),
@@ -124,6 +112,7 @@ function toForm(employee: HrEmployee): CreateHrEmployeeDto {
     monthlyRate: employee.monthlyRate ?? 0,
     status: employee.status,
     statusNote: employee.statusNote ?? '',
+    statusEffectiveDate: employee.statusEffectiveDate ? employee.statusEffectiveDate.slice(0, 10) : '',
     reward: employee.reward ?? '',
   };
 }
@@ -244,8 +233,15 @@ export function EmployeeFormPage() {
   const sections = selectedDepartment?.sections ?? [];
 
   const handleSubmit = async () => {
-    if (!form.fullNameEn.trim() || !form.jobTitleEn.trim() || !form.qid.trim()) {
-      showToast('Full name (EN), job title (EN), and QID are required.', 'error');
+    // QID is only mandatory when creating — an employee outside Qatar can be
+    // saved without one and have it added later.
+    if (!form.fullNameEn.trim() || !form.jobTitleEn.trim() || (!isEdit && !form.qid.trim())) {
+      showToast(isEdit ? 'Full name (EN) and job title (EN) are required.' : 'Full name (EN), job title (EN), and QID are required.', 'error');
+      return;
+    }
+
+    if (form.status === 'End of Service' && !form.statusEffectiveDate) {
+      showToast('End of Service date is required.', 'error');
       return;
     }
 
@@ -271,6 +267,7 @@ export function EmployeeFormPage() {
         emailWork: form.emailWork || null,
         emailPersonal: form.emailPersonal || null,
         statusNote: form.statusNote || null,
+        statusEffectiveDate: (form.status === 'End of Service' || form.status === 'Retired') && form.statusEffectiveDate ? form.statusEffectiveDate : null,
         reward: isPermanent ? null : form.reward || null,
         monthlyRate: isPermanent ? null : form.monthlyRate,
       };
@@ -618,6 +615,12 @@ export function EmployeeFormPage() {
                   </SelectContent>
                 </Select>
               </div>
+              {(form.status === 'End of Service' || form.status === 'Retired') && (
+                <div className="space-y-1.5">
+                  <Label>{t(form.status === 'End of Service' ? 'endOfServiceDate' : 'retirementDate')}{form.status === 'End of Service' && <span className="text-destructive"> *</span>}</Label>
+                  <Input type="date" value={form.statusEffectiveDate ?? ''} onChange={(e) => update('statusEffectiveDate', e.target.value)} />
+                </div>
+              )}
               <div className="space-y-1.5">
                 <Label>{t('statusNote')}</Label>
                 <Input value={form.statusNote ?? ''} onChange={(e) => update('statusNote', e.target.value)} placeholder="Optional" />
@@ -660,23 +663,7 @@ export function EmployeeFormPage() {
               </div>
               <div className="space-y-1.5">
                 <Label>{t('nationality')}</Label>
-                <Select value={form.nationality ?? ''} onValueChange={(v) => update('nationality', v)}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="—" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {/* If the stored value isn't in our known list (data drift), show it
-                        anyway so the dropdown never silently renders blank. */}
-                    {form.nationality && !nationalities.some((n) => n.name === form.nationality) && (
-                      <SelectItem value={form.nationality}>{form.nationality}</SelectItem>
-                    )}
-                    {nationalities.map((n) => (
-                      <SelectItem key={n.name} value={n.name}>
-                        {n.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <NationalitySelect value={form.nationality ?? ''} onChange={(v) => update('nationality', v)} />
               </div>
 
               <div className="space-y-1.5">

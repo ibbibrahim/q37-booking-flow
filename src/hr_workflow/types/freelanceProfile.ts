@@ -17,6 +17,7 @@ export interface FreelanceProfileEntry {
   major: string | null;
   attested: boolean;
   fileUrl: string;
+  translatedFileUrl?: string | null;
 }
 
 export type FreelanceProfileStatus = 'Pending' | 'Approved' | 'Rejected';
@@ -27,9 +28,10 @@ export interface FreelanceProfileSubmission {
   title: string | null;
   fullNameEn: string;
   fullNameAr: string | null;
-  qid: string;
+  qid: string | null;
   qidExpiry: string | null;
   qidImageUrl: string | null;
+  passportImageUrl: string | null;
   passportNumber: string | null;
   passportExpiry: string | null;
   nationality: string | null;
@@ -38,6 +40,9 @@ export interface FreelanceProfileSubmission {
   employerNocLetterUrl: string | null;
   employerEstablishmentCardUrl: string | null;
   residencyType: ResidencyType | null;
+  /** Candidate's declaration: can they provide the residency documents before joining? null = not asked / none needed. */
+  canProvideResidencyDocs: boolean | null;
+  residencyDocsNote: string | null;
   sponsorQidUrl: string | null;
   gender: string | null;
   bloodType: string | null;
@@ -81,7 +86,7 @@ export interface FreelanceProfileSubmissionSummary {
   id: number;
   status: FreelanceProfileStatus;
   fullNameEn: string;
-  qid: string;
+  qid: string | null;
   matchedEmployeeId: number | null;
   matchedEmployeeName: string | null;
   createdAt: string;
@@ -94,6 +99,7 @@ export interface FreelanceProfileEducationDraft {
   major: string;
   attested: boolean | null; // null = not yet chosen — an explicit answer is required
   file: File | null;
+  translatedFile: File | null; // optional Arabic translated copy
 }
 
 export interface FreelanceProfileExperienceDraft {
@@ -119,6 +125,9 @@ export interface FreelanceProfileFormFields {
   nationality: string;
   dob: string;
   employer: string;
+  residencyType: ResidencyType | ''; // '' = not yet chosen
+  canProvideResidencyDocs: boolean | null; // null = not yet chosen (or no documents needed)
+  residencyDocsNote: string;
   gender: string;
   bloodType: string;
   maritalStatus: string;
@@ -130,6 +139,7 @@ export interface FreelanceProfileFormFields {
   languages: string;
   emergencyContactName: string;
   emergencyContactRelationship: string;
+  emergencyContactPhoneCountryCode: string;
   emergencyContactPhone: string;
   hasRelativesAtQbc: boolean | null; // null = not yet chosen — an explicit answer is required
   relativeFullName: string;
@@ -145,6 +155,7 @@ export interface FreelanceProfileFormFields {
 
 export interface FreelanceProfileFormFiles {
   qidImage: File | null;
+  passportImage: File | null;
   photo: File | null;
   cv: File | null;
   employerNocLetter: File | null;
@@ -161,3 +172,41 @@ export const RESIDENCY_TYPES: Record<ResidencyType, { labelEn: string; labelAr: 
   Family: { labelEn: 'Family Sponsorship', labelAr: 'إقامة عائلية', hint: 'Sponsor NOC + Sponsor QID', docs: ['noc', 'sponsorQid'] },
   QatariNational: { labelEn: 'Qatari National', labelAr: 'مواطن قطري', hint: 'No documents required', docs: [] },
 };
+
+// ---- Admin editing (HRAdmin) ----
+
+export type FreelanceProfileDocumentSlot =
+  | 'qid-image' | 'passport' | 'photo' | 'cv' | 'employer-noc' | 'establishment-card' | 'sponsor-qid' | 'bank-certificate';
+
+export type ProfileEntryType = 'education' | 'experience' | 'certificates';
+
+export interface EducationEntryPayload { qualificationLevel: string; major: string; attested: boolean; removeTranslatedFile?: boolean }
+export interface ExperienceEntryPayload { companyName: string; country: string; jobTitle: string }
+export interface CertificateEntryPayload { title: string }
+
+export type ProfileEntryPayload = EducationEntryPayload | ExperienceEntryPayload | CertificateEntryPayload;
+
+/** Dates are "yyyy-MM-dd" or null; every string is nullable except fullNameEn. */
+export interface UpdateFreelanceProfileDetailsDto {
+  title: string | null;
+  fullNameEn: string;
+  fullNameAr: string | null;
+  qid: string | null;
+  qidExpiry: string | null;
+  passportNumber: string | null;
+  passportExpiry: string | null;
+  nationality: string | null;
+  dob: string | null;
+  gender: string | null;
+  bloodType: string | null;
+  maritalStatus: string | null;
+  employer: string | null;
+  residenceCountry: string | null;
+  languages: string | null;
+  phoneNumber: string | null;
+  personalEmail: string | null;
+  address: string | null;
+  emergencyContactName: string | null;
+  emergencyContactRelationship: string | null;
+  emergencyContactPhone: string | null;
+}

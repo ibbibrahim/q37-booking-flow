@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { Loader2, Plus, ScanLine, ShieldCheck, Trash2, UploadCloud, User, GraduationCap, Briefcase, Award, Landmark, Users2 } from 'lucide-react';
+import axios from 'axios';
+import { CheckCircle2, FileText, Loader2, Plus, ScanLine, ShieldCheck, Trash2, UploadCloud, User, GraduationCap, Briefcase, Award, Landmark, Users2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -9,6 +10,10 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
+import { CountryCodeSelect } from '../components/CountryCodeSelect';
+import { CountrySelect, NationalitySelect } from '../components/CountrySelect';
+import { matchNationality } from '../data/countries';
 import { useToast } from '@/contexts/ToastContext';
 import { getApiErrorMessage } from '@/utils/apiError';
 import { freelanceProfilePublicApi } from '../api/freelanceProfileApi';
@@ -23,12 +28,50 @@ import type {
   FreelanceProfileCertificateDraft,
   FreelanceProfileFormFields,
   FreelanceProfileFormFiles,
+  ResidencyDocKey,
+  ResidencyType,
 } from '../types/freelanceProfile';
+import { RESIDENCY_TYPES } from '../types/freelanceProfile';
 import type { HrQidScanResult } from '../types/hrApi';
+
+const DECLARATION_EN =
+  'I declare that the details provided by me are true and accurate, and all documents submitted for QBC are authentic and true. I understand that any false information may result in the immediate rejection of my application, or that I will be subject to disciplinary action, including but not limited to termination of my contract.';
+const DECLARATION_AR =
+  'أقرّ بأن البيانات المقدمة مني صحيحة ودقيقة، وأن جميع المستندات المقدمة لقناة QBC أصلية وصحيحة. وأعرف أن تقديم أي معلومات غير صحيحة قد يؤدي إلى الرفض الفوري لطلبي، أو خضوعي لإجراءات تأديبية، بما في ذلك على سبيل المثال لا الحصر إنهاء عقدي.';
+
+// Wording follows HR's standard "missing documents prior to your starting
+// date" email to new freelancers. `note` is the highlighted (red) part.
+interface RequiredDocLine { en: string; enNote?: string; ar: string; arNote?: string }
+
+function residencyDocLine(key: ResidencyDocKey): RequiredDocLine {
+  switch (key) {
+    case 'noc':
+      return {
+        en: 'NOC Letter from your sponsor',
+        enNote: '(addressed to Qatar Media Corporation stating no objection for you to work at QBC as a freelancer)',
+        ar: 'خطاب عدم ممانعة من الكفيل',
+        arNote: '(موجّه إلى المؤسسة القطرية للإعلام، يفيد بعدم الممانعة من عملك لدى QBC كمتعاون)',
+      };
+    case 'establishmentCard':
+      return {
+        en: 'Copy of your sponsor establishment card to be attached with your NOC letter.',
+        ar: 'نسخة من بطاقة قيد المنشأة الخاصة بالكفيل، مرفقة مع خطاب عدم الممانعة.',
+      };
+    case 'sponsorQid':
+      return {
+        en: 'Copy of your Sponsor QID to be attached with your NOC letter.',
+        ar: 'نسخة من البطاقة الشخصية القطرية للكفيل، مرفقة مع خطاب عدم الممانعة.',
+      };
+  }
+}
 
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_EDUCATION_ENTRIES = 3;
 const MAX_CERTIFICATE_ENTRIES = 5;
+const MAX_FILE_BYTES = 15 * 1024 * 1024;
+// Server cap is 100,000,000 bytes including multipart overhead.
+const MAX_TOTAL_BYTES = 90 * 1024 * 1024;
+const formatMb = (b: number) => `${(b / 1024 / 1024).toFixed(1)} MB`;
 
 const TAB_ORDER = ['personal', 'education', 'experience', 'certificates', 'bank', 'declaration'] as const;
 type TabKey = (typeof TAB_ORDER)[number];
@@ -47,15 +90,7 @@ const QUALIFICATION_LEVELS = [
   'Doctorate (PhD) | دكتوراه',
 ];
 
-const COUNTRY_CODES = ['+974', '+91', '+92', '+63', '+880', '+94', '+977', '+20', '+962', '+961', '+249', '+254', '+44', '+1', 'Other'];
-
 const LANGUAGE_OPTIONS = ['English', 'Arabic', 'Hindi', 'Urdu', 'Filipino/Tagalog', 'Nepali', 'Bengali', 'Malayalam', 'Tamil', 'Sinhala', 'French', 'Indonesian', 'Other'];
-
-// Only the fields the QID scan can actually populate get locked once
-// scanned — a field the scan couldn't read stays editable so the required-
-// field check never becomes an unfixable dead end.
-type ScannableField = 'fullNameEn' | 'fullNameAr' | 'qid' | 'qidExpiry' | 'passportNumber' | 'passportExpiry' | 'nationality' | 'dob';
-type BankScannableField = 'bankBeneficiaryName' | 'bankName' | 'bankBranch' | 'bankAccountNumber' | 'bankIban';
 
 // Shared red-border style applied to a field once its tab has failed
 // validation and that specific field is the (or a) reason why — this is
@@ -65,22 +100,28 @@ const ERROR_CLASS = 'border-destructive ring-1 ring-destructive/40 focus-visible
 
 function toDateInputValue(iso: string | null | undefined): string {
   if (!iso) return '';
+  // Server dates arrive as "2000-01-16T00:00:00" (no zone). new Date() would
+  // read that as local time and toISOString() would shift it back a day, so
+  // take the calendar part straight from the string.
+  if (/^\d{4}-\d{2}-\d{2}/.test(iso)) return iso.slice(0, 10);
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
 const emptyFields: FreelanceProfileFormFields = {
   title: '', fullNameEn: '', fullNameAr: '', qid: '', qidExpiry: '', passportNumber: '', passportExpiry: '',
-  nationality: '', dob: '', employer: '', gender: '', bloodType: '', maritalStatus: '', phoneCountryCode: '+974', phoneNumber: '',
+  nationality: '', dob: '', employer: '', residencyType: '', canProvideResidencyDocs: null, residencyDocsNote: '', gender: '', bloodType: '', maritalStatus: '', phoneCountryCode: '+974', phoneNumber: '',
   personalEmail: '', address: '', residenceCountry: '', languages: '',
-  emergencyContactName: '', emergencyContactRelationship: '', emergencyContactPhone: '',
+  emergencyContactName: '', emergencyContactRelationship: '', emergencyContactPhoneCountryCode: '+974', emergencyContactPhone: '',
   hasRelativesAtQbc: null, relativeFullName: '', relativeRelationship: '', relativeDepartment: '',
   bankBeneficiaryName: '', bankName: '', bankBranch: '', bankAccountNumber: '', bankIban: '',
   declarationAccepted: false,
 };
 
 const emptyFiles: FreelanceProfileFormFiles = {
-  qidImage: null, photo: null, cv: null, employerNocLetter: null, employerEstablishmentCard: null, bankCertificate: null,
+  qidImage: null, passportImage: null, photo: null, cv: null, employerNocLetter: null, employerEstablishmentCard: null, bankCertificate: null,
 };
 
 function Req() {
@@ -88,25 +129,56 @@ function Req() {
 }
 
 function FileInputButton({
-  label, file, onSelect, accept = 'image/jpeg,image/png,image/webp,application/pdf', disabled, error,
+  label, docName, file, onSelect, accept = 'image/jpeg,image/png,image/webp,application/pdf', disabled, error,
 }: {
-  label: string; file: File | null; onSelect: (file: File | null) => void; accept?: string; disabled?: boolean; error?: boolean;
+  label: string; docName?: string; file: File | null; onSelect: (file: File | null) => void; accept?: string; disabled?: boolean; error?: boolean;
 }) {
   const ref = useRef<HTMLInputElement>(null);
+  const { showToast } = useToast();
+  const [sizeError, setSizeError] = useState<string | null>(null);
+  const name = docName ?? label.replace(/\s*(\*|\(optional\))\s*$/, '');
+
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0] ?? null;
+    e.target.value = '';
+    if (f && f.size > MAX_FILE_BYTES) {
+      setSizeError(`"${f.name}" is ${formatMb(f.size)}. The maximum is 15 MB — please compress it and upload again.`);
+      showToast(`${name}: file is too large (${formatMb(f.size)}). Maximum 15 MB — please upload a compressed copy.`, 'error');
+      return;
+    }
+    setSizeError(null);
+    onSelect(f);
+  };
+
   return (
     <div>
-      <input ref={ref} type="file" accept={accept} className="hidden" onChange={(e) => onSelect(e.target.files?.[0] ?? null)} />
+      <input ref={ref} type="file" accept={accept} className="hidden" onChange={handleChange} />
       <Button
         type="button"
         variant="outline"
         size="sm"
         onClick={() => ref.current?.click()}
         disabled={disabled}
-        className={cn('gap-1.5 max-w-full', error && !file && 'border-destructive text-destructive ring-1 ring-destructive/40')}
+        className={cn('gap-1.5 max-w-full', ((error && !file) || sizeError) && 'border-destructive text-destructive ring-1 ring-destructive/40')}
       >
         <UploadCloud size={14} />
         <span className="truncate">{file ? file.name : label}</span>
       </Button>
+      {sizeError && <p className="mt-1 max-w-xs text-xs font-medium text-destructive">{sizeError}</p>}
+    </div>
+  );
+}
+
+function FileThumb({ file, alt }: { file: File; alt: string }) {
+  const isImage = file.type.startsWith('image/');
+  const url = useMemo(() => (isImage ? URL.createObjectURL(file) : null), [file, isImage]);
+  useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
+  return url ? (
+    <img src={url} alt={alt} className="shrink-0 w-28 max-h-40 rounded-md border border-border object-contain bg-muted" />
+  ) : (
+    <div className="shrink-0 w-28 h-20 rounded-md border border-border bg-muted flex flex-col items-center justify-center gap-1 px-2">
+      <FileText size={20} className="text-muted-foreground" />
+      <span className="text-[10px] text-muted-foreground truncate max-w-full">{file.name}</span>
     </div>
   );
 }
@@ -121,6 +193,7 @@ export function FreelanceProfileFormPage() {
 
 function FreelanceProfileFormContent() {
   const { showToast } = useToast();
+  const [successOpen, setSuccessOpen] = useState(false);
   const { token: hiringRequestToken } = useParams<{ token?: string }>();
   // A token means this is a brand-new candidate arriving via a New
   // Freelancer Hiring link — not hired yet, so employer/bank details (which
@@ -133,23 +206,24 @@ function FreelanceProfileFormContent() {
   const [showErrors, setShowErrors] = useState<Partial<Record<TabKey, boolean>>>({});
   const [fields, setFields] = useState<FreelanceProfileFormFields>(emptyFields);
   const [files, setFiles] = useState<FreelanceProfileFormFiles>(emptyFiles);
-  const [lockedFields, setLockedFields] = useState<Partial<Record<ScannableField, boolean>>>({});
+  const [noQid, setNoQid] = useState(false);
   const [language1, setLanguage1] = useState('');
   const [language2, setLanguage2] = useState('');
   const [language3, setLanguage3] = useState('');
 
-  const [education, setEducation] = useState<FreelanceProfileEducationDraft[]>([{ qualificationLevel: '', major: '', attested: null, file: null }]);
+  const [education, setEducation] = useState<FreelanceProfileEducationDraft[]>([{ qualificationLevel: '', major: '', attested: null, file: null, translatedFile: null }]);
   const [experience, setExperience] = useState<FreelanceProfileExperienceDraft[]>([{ companyName: '', country: '', jobTitle: '', file: null }]);
   const [certificates, setCertificates] = useState<FreelanceProfileCertificateDraft[]>([{ title: '', file: null }]);
 
   const [qidPreview, setQidPreview] = useState<string | null>(null);
+  // Object URL for an image passport copy (PDFs show a file card instead).
+  const [passportPreview, setPassportPreview] = useState<string | null>(null);
   const [scanningQid, setScanningQid] = useState(false);
   const [qidScanResult, setQidScanResult] = useState<HrQidScanResult | null>(null);
 
   const [scanningBank, setScanningBank] = useState(false);
   const [bankScanApplied, setBankScanApplied] = useState(false);
   const [bankScanWarnings, setBankScanWarnings] = useState<string[]>([]);
-  const [bankLockedFields, setBankLockedFields] = useState<Partial<Record<BankScannableField, boolean>>>({});
 
   const [submitting, setSubmitting] = useState(false);
   const [submittedCount, setSubmittedCount] = useState(0);
@@ -163,17 +237,17 @@ function FreelanceProfileFormContent() {
   const resetForm = () => {
     setFields(emptyFields);
     setFiles(emptyFiles);
-    setLockedFields({});
+    setNoQid(false);
     setShowErrors({});
     setLanguage1(''); setLanguage2(''); setLanguage3('');
-    setEducation([{ qualificationLevel: '', major: '', attested: null, file: null }]);
+    setEducation([{ qualificationLevel: '', major: '', attested: null, file: null, translatedFile: null }]);
     setExperience([{ companyName: '', country: '', jobTitle: '', file: null }]);
     setCertificates([{ title: '', file: null }]);
     setQidPreview((prev) => { if (prev) URL.revokeObjectURL(prev); return null; });
+    setPassportPreview((prev) => { if (prev) URL.revokeObjectURL(prev); return null; });
     setQidScanResult(null);
     setBankScanApplied(false);
     setBankScanWarnings([]);
-    setBankLockedFields({});
     setActiveTab('personal');
   };
 
@@ -184,11 +258,30 @@ function FreelanceProfileFormContent() {
     }
     setFile('qidImage', file);
     setQidScanResult(null);
-    setLockedFields({});
     setQidPreview((prev) => {
       if (prev) URL.revokeObjectURL(prev);
       return file ? URL.createObjectURL(file) : null;
     });
+  };
+
+  const handlePassportFileSelect = (file: File | null) => {
+    setFile('passportImage', file);
+    setPassportPreview((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return file && file.type.startsWith('image/') ? URL.createObjectURL(file) : null;
+    });
+  };
+
+  const handleNoQidChange = (checked: boolean) => {
+    setNoQid(checked);
+    if (checked) {
+      // Nothing from the QID path applies any more — drop it so a stale
+      // image/number can't be submitted alongside the passport route.
+      handleQidFileSelect(null);
+      setFields((prev) => ({
+        ...prev, qid: '', qidExpiry: '', residencyType: '', canProvideResidencyDocs: null, residencyDocsNote: '',
+      }));
+    }
   };
 
   const handleScanQid = async () => {
@@ -198,21 +291,19 @@ function FreelanceProfileFormContent() {
       const result = await freelanceProfilePublicApi.scanQid(files.qidImage);
       setQidScanResult(result);
 
-      const locked: Partial<Record<ScannableField, boolean>> = {};
       setFields((prev) => {
         const next = { ...prev };
-        if (result.fullNameEn) { next.fullNameEn = result.fullNameEn; locked.fullNameEn = true; }
-        if (result.fullNameAr) { next.fullNameAr = result.fullNameAr; locked.fullNameAr = true; }
-        if (result.qid) { next.qid = result.qid; locked.qid = true; }
-        if (result.qidExpiry) { next.qidExpiry = toDateInputValue(result.qidExpiry); locked.qidExpiry = true; }
-        if (result.passportNumber) { next.passportNumber = result.passportNumber; locked.passportNumber = true; }
-        if (result.passportExpiry) { next.passportExpiry = toDateInputValue(result.passportExpiry); locked.passportExpiry = true; }
-        if (result.nationality) { next.nationality = result.nationality; locked.nationality = true; }
-        if (result.dob) { next.dob = toDateInputValue(result.dob); locked.dob = true; }
+        if (result.fullNameEn) { next.fullNameEn = result.fullNameEn; }
+        if (result.fullNameAr) { next.fullNameAr = result.fullNameAr; }
+        if (result.qid) { next.qid = result.qid; }
+        if (result.qidExpiry) { next.qidExpiry = toDateInputValue(result.qidExpiry); }
+        if (result.passportNumber) { next.passportNumber = result.passportNumber; }
+        if (result.passportExpiry) { next.passportExpiry = toDateInputValue(result.passportExpiry); }
+        if (result.nationality) { next.nationality = matchNationality(result.nationality); }
+        if (result.dob) { next.dob = toDateInputValue(result.dob); }
         if (result.employer) next.employer = result.employer;
         return next;
       });
-      setLockedFields(locked);
     } catch (error) {
       showToast(getApiErrorMessage(error, 'Failed to scan QID.'), 'error');
     } finally {
@@ -228,7 +319,6 @@ function FreelanceProfileFormContent() {
     setFile('bankCertificate', file);
     setBankScanApplied(false);
     setBankScanWarnings([]);
-    setBankLockedFields({});
   };
 
   const handleScanBankCertificate = async () => {
@@ -237,17 +327,15 @@ function FreelanceProfileFormContent() {
     try {
       const result = await freelanceProfilePublicApi.scanBankCertificate(files.bankCertificate);
 
-      const locked: Partial<Record<BankScannableField, boolean>> = {};
       setFields((prev) => {
         const next = { ...prev };
-        if (result.beneficiaryName) { next.bankBeneficiaryName = result.beneficiaryName; locked.bankBeneficiaryName = true; }
-        if (result.bankName) { next.bankName = result.bankName; locked.bankName = true; }
-        if (result.branch) { next.bankBranch = result.branch; locked.bankBranch = true; }
-        if (result.accountNumber) { next.bankAccountNumber = result.accountNumber; locked.bankAccountNumber = true; }
-        if (result.iban) { next.bankIban = result.iban; locked.bankIban = true; }
+        if (result.beneficiaryName) { next.bankBeneficiaryName = result.beneficiaryName; }
+        if (result.bankName) { next.bankName = result.bankName; }
+        if (result.branch) { next.bankBranch = result.branch; }
+        if (result.accountNumber) { next.bankAccountNumber = result.accountNumber; }
+        if (result.iban) { next.bankIban = result.iban; }
         return next;
       });
-      setBankLockedFields(locked);
       setBankScanApplied(true);
       setBankScanWarnings(result.warnings);
     } catch (error) {
@@ -260,13 +348,19 @@ function FreelanceProfileFormContent() {
   // ---- Per-tab completeness (drives tab-gating, final submit, AND which
   // fields get a red border once shown) ----
 
+  // Candidates already in Qatar (hiring link, QID present) declare their
+  // residency type and whether they can provide the residency documents.
+  const showResidency = isPreHireCandidate && !noQid;
+  const residencyDocs = fields.residencyType ? RESIDENCY_TYPES[fields.residencyType].docs : [];
+
   const personalMissing = {
     title: !fields.title,
     fullNameEn: !fields.fullNameEn.trim(),
     fullNameAr: !fields.fullNameAr.trim(),
-    qidImage: !files.qidImage,
-    qid: !fields.qid.trim(),
-    qidExpiry: !fields.qidExpiry,
+    qidImage: !noQid && !files.qidImage,
+    qid: !noQid && !fields.qid.trim(),
+    qidExpiry: !noQid && !fields.qidExpiry,
+    passportImage: noQid && !files.passportImage,
     passportNumber: !fields.passportNumber.trim(),
     passportExpiry: !fields.passportExpiry,
     nationality: !fields.nationality.trim(),
@@ -281,6 +375,9 @@ function FreelanceProfileFormContent() {
     language1: !language1,
     photo: !files.photo,
     cv: !files.cv,
+    residencyType: showResidency && !fields.residencyType,
+    canProvideResidencyDocs: showResidency && residencyDocs.length > 0 && fields.canProvideResidencyDocs === null,
+    residencyDocsNote: showResidency && residencyDocs.length > 0 && fields.canProvideResidencyDocs === false && !fields.residencyDocsNote.trim(),
     employer: !isPreHireCandidate && !fields.employer.trim(),
     employerNocLetter: !isPreHireCandidate && !files.employerNocLetter,
     employerEstablishmentCard: !isPreHireCandidate && !files.employerEstablishmentCard,
@@ -303,7 +400,7 @@ function FreelanceProfileFormContent() {
     experience.length > 0 && experience.every((e) => !Object.values(experienceMissing(e)).some(Boolean));
 
   const isCertificatesComplete = () =>
-    certificates.length > 0 && certificates.every((c) => c.file);
+    certificates.every((c) => c.file || (!c.title.trim() && !c.file));
 
   const bankMissing = {
     bankBeneficiaryName: !fields.bankBeneficiaryName.trim(),
@@ -358,15 +455,29 @@ function FreelanceProfileFormContent() {
       return;
     }
 
+    const totalBytes =
+      Object.values(files).reduce((sum, f) => sum + (f?.size ?? 0), 0) +
+      education.reduce((sum, e) => sum + (e.file?.size ?? 0) + (e.translatedFile?.size ?? 0), 0) +
+      experience.reduce((sum, x) => sum + (x.file?.size ?? 0), 0) +
+      certificates.reduce((sum, c) => sum + (c.file?.size ?? 0), 0);
+    if (totalBytes > MAX_TOTAL_BYTES) {
+      showToast(`All your files together are ${formatMb(totalBytes)}. The maximum total is 90 MB — please compress the larger files and try again.`, 'error');
+      return;
+    }
+
     setSubmitting(true);
     try {
       const languages = [language1, language2, language3].filter(Boolean).join(', ');
-      await freelanceProfilePublicApi.submit({ ...fields, languages }, files, education, experience, certificates, hiringRequestToken);
+      await freelanceProfilePublicApi.submit({ ...fields, languages }, files, education, experience, certificates.filter((c) => c.file), hiringRequestToken);
       setSubmittedCount((c) => c + 1);
-      showToast('Profile submitted. HR will review it shortly.', 'success');
+      setSuccessOpen(true);
       resetForm();
     } catch (error) {
-      showToast(getApiErrorMessage(error, 'Failed to submit. Please try again.'), 'error');
+      if (axios.isAxiosError(error) && error.response?.status === 413) {
+        showToast('All your files together are too large. The maximum total is 90 MB — please compress the larger files and try again.', 'error');
+      } else {
+        showToast(getApiErrorMessage(error, 'Failed to submit. Please try again.'), 'error');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -375,6 +486,25 @@ function FreelanceProfileFormContent() {
   return (
     <div className="h-screen overflow-y-auto bg-muted/30 py-8 px-4">
       <QidScanningModal open={scanningQid} imageUrl={qidPreview} />
+
+      <Dialog open={successOpen} onOpenChange={setSuccessOpen}>
+        <DialogContent className="text-center">
+          <DialogHeader className="items-center sm:text-center">
+            <CheckCircle2 size={48} className="text-success" />
+            <DialogTitle>Thank you — your form has been submitted</DialogTitle>
+            <DialogDescription>
+              We have received your details and documents. Our HR team will review them and contact you by email or phone if anything else is needed.
+            </DialogDescription>
+          </DialogHeader>
+          <div dir="rtl" lang="ar" className="text-right space-y-1 text-sm text-muted-foreground">
+            <p className="font-semibold text-foreground">شكراً لك — تم إرسال النموذج بنجاح</p>
+            <p>لقد استلمنا بياناتك ومستنداتك. سيقوم فريق الموارد البشرية بمراجعتها والتواصل معك عبر البريد الإلكتروني أو الهاتف إذا لزم أي شيء آخر.</p>
+          </div>
+          <DialogFooter>
+            <Button className="w-full" onClick={() => setSuccessOpen(false)}>OK</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <div className="max-w-4xl mx-auto space-y-6">
         <div className="flex items-center justify-between gap-4 pb-4 border-b border-border">
@@ -388,6 +518,8 @@ function FreelanceProfileFormContent() {
             Complete each section fully before moving to the next — every field is required, unless marked optional.
             {submittedCount > 0 && <span className="ml-1 font-medium text-foreground">{submittedCount} submitted this session.</span>}
           </p>
+          <p className="text-sm font-medium text-foreground mt-1">Each file must be 15 MB or smaller (JPG, PNG, WEBP or PDF). If a file is larger, please compress it before uploading.</p>
+          <p dir="rtl" lang="ar" className="text-sm text-muted-foreground text-right">يجب ألا يتجاوز حجم كل ملف 15 ميجابايت. إذا كان الملف أكبر، يرجى ضغطه قبل رفعه.</p>
         </div>
 
         <div className="bg-card rounded-lg border border-border p-6">
@@ -405,32 +537,67 @@ function FreelanceProfileFormContent() {
 
             {/* ============ 1. PERSONAL INFORMATION ============ */}
             <TabsContent value="personal" className="mt-6 space-y-6">
-              <div className="flex flex-wrap gap-3">
-                <FileInputButton label="Upload updated CV *" file={files.cv} onSelect={(f) => setFile('cv', f)} disabled={submitting} error={showErrors.personal && personalMissing.cv} />
-                <FileInputButton label="Upload passport-size photograph *" file={files.photo} onSelect={(f) => setFile('photo', f)} disabled={submitting} error={showErrors.personal && personalMissing.photo} />
+              <div className="flex flex-wrap gap-6">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+                  {files.cv && <FileThumb file={files.cv} alt="CV preview" />}
+                  <FileInputButton label="Upload updated CV *" file={files.cv} onSelect={(f) => setFile('cv', f)} disabled={submitting} error={showErrors.personal && personalMissing.cv} />
+                </div>
+                <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+                  {files.photo && <FileThumb file={files.photo} alt="Photo preview" />}
+                  <FileInputButton label="Upload passport-size photograph *" file={files.photo} onSelect={(f) => setFile('photo', f)} disabled={submitting} error={showErrors.personal && personalMissing.photo} />
+                </div>
               </div>
 
-              <div className={cn('rounded-lg border border-dashed border-border p-4', showErrors.personal && personalMissing.qidImage && 'border-destructive')}>
-                <div className="flex items-center gap-2 mb-2">
-                  <ScanLine size={16} className="text-destructive" />
-                  <Label className="text-sm font-medium text-destructive">Scan your QID (front &amp; back, one photo, as exported by Metrash) <Req /></Label>
-                </div>
-                <div className="flex flex-col sm:flex-row gap-4">
-                  <img src={qidPreview ?? qidSample} alt="QID preview" className="shrink-0 w-28 rounded-md border border-border object-contain bg-black" />
-                  <div className="flex-1 space-y-3 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <FileInputButton label="Choose QID image" file={files.qidImage} onSelect={handleQidFileSelect} accept="image/jpeg,image/png,image/webp" disabled={submitting} error={showErrors.personal && personalMissing.qidImage} />
-                      <Button type="button" size="sm" disabled={!files.qidImage || scanningQid || submitting} onClick={handleScanQid} className="gap-1.5">
-                        {scanningQid ? <><Loader2 className="h-3.5 w-3.5 animate-spin" /> Scanning…</> : <><ScanLine size={14} /> Scan QID</>}
-                      </Button>
-                    </div>
-                    {qidScanResult && (
-                      <div className="text-xs space-y-1 rounded-md bg-muted/50 p-2.5">
-                        <p className="text-foreground font-medium flex items-center gap-1.5"><ShieldCheck size={13} className="text-success" /> Details scanned and locked below.</p>
-                        {qidScanResult.warnings.length > 0 && <p className="text-warning">Couldn't read (fill manually): {qidScanResult.warnings.join(', ')}</p>}
-                      </div>
-                    )}
+              {!noQid && (
+                <div className={cn('rounded-lg border border-dashed border-border p-4', showErrors.personal && personalMissing.qidImage && 'border-destructive')}>
+                  <div className="flex items-center gap-2 mb-2">
+                    <ScanLine size={16} className="text-destructive" />
+                    <Label className="text-sm font-medium text-destructive">Scan your QID (front &amp; back, one photo, as exported by Metrash) <Req /></Label>
                   </div>
+                  <div className="flex flex-col sm:flex-row gap-4">
+                    <img src={qidPreview ?? qidSample} alt="QID preview" className="shrink-0 w-28 rounded-md border border-border object-contain bg-black" />
+                    <div className="flex-1 space-y-3 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <FileInputButton label="Choose QID image" file={files.qidImage} onSelect={handleQidFileSelect} accept="image/jpeg,image/png,image/webp" disabled={submitting} error={showErrors.personal && personalMissing.qidImage} />
+                        <Button type="button" size="sm" disabled={!files.qidImage || scanningQid || submitting} onClick={handleScanQid} className="gap-1.5">
+                          {scanningQid ? <><Loader2 className="h-3.5 w-3.5 animate-spin" /> Scanning…</> : <><ScanLine size={14} /> Scan QID</>}
+                        </Button>
+                      </div>
+                      {qidScanResult && (
+                        <div className="text-xs space-y-1 rounded-md bg-muted/50 p-2.5">
+                          <p className="text-foreground font-medium flex items-center gap-1.5"><ShieldCheck size={13} className="text-success" /> Details scanned and filled in below — please check them.</p>
+                          {qidScanResult.warnings.length > 0 && <p className="text-warning">Couldn't read (fill manually): {qidScanResult.warnings.join(', ')}</p>}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <label className="flex items-center gap-2.5 cursor-pointer">
+                <Checkbox checked={noQid} onCheckedChange={(v) => handleNoQidChange(v === true)} disabled={submitting} />
+                <span className="text-sm font-semibold text-foreground">I don't have a Qatar ID yet</span>
+              </label>
+
+              <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+                {files.passportImage && (
+                  passportPreview ? (
+                    <img src={passportPreview} alt="Passport copy preview" className="shrink-0 w-28 max-h-40 rounded-md border border-border object-contain bg-muted" />
+                  ) : (
+                    <div className="shrink-0 w-28 h-20 rounded-md border border-border bg-muted flex flex-col items-center justify-center gap-1 px-2">
+                      <FileText size={20} className="text-muted-foreground" />
+                      <span className="text-[10px] text-muted-foreground truncate max-w-full">{files.passportImage.name}</span>
+                    </div>
+                  )
+                )}
+                <div>
+                  <FileInputButton
+                    label={noQid ? 'Upload passport copy *' : 'Upload passport copy (optional)'}
+                    file={files.passportImage}
+                    onSelect={handlePassportFileSelect}
+                    disabled={submitting}
+                    error={showErrors.personal && personalMissing.passportImage}
+                  />
                 </div>
               </div>
 
@@ -444,35 +611,39 @@ function FreelanceProfileFormContent() {
                 </div>
                 <div className="sm:col-span-2">
                   <Label className="mb-1.5 block text-xs">Full Name (English) <Req /></Label>
-                  <Input className={err('personal', personalMissing.fullNameEn)} value={fields.fullNameEn} onChange={(e) => update('fullNameEn', e.target.value)} disabled={submitting || lockedFields.fullNameEn} />
+                  <Input className={err('personal', personalMissing.fullNameEn)} value={fields.fullNameEn} onChange={(e) => update('fullNameEn', e.target.value)} disabled={submitting} />
                 </div>
                 <div>
                   <Label className="mb-1.5 block text-xs">Full Name (Arabic) <Req /></Label>
-                  <Input className={err('personal', personalMissing.fullNameAr)} value={fields.fullNameAr} onChange={(e) => update('fullNameAr', e.target.value)} disabled={submitting || lockedFields.fullNameAr} dir="rtl" />
+                  <Input className={err('personal', personalMissing.fullNameAr)} value={fields.fullNameAr} onChange={(e) => update('fullNameAr', e.target.value)} disabled={submitting} dir="rtl" />
                 </div>
-                <div>
-                  <Label className="mb-1.5 block text-xs">QID No. <Req /></Label>
-                  <Input className={err('personal', personalMissing.qid)} value={fields.qid} onChange={(e) => update('qid', e.target.value)} disabled={submitting || lockedFields.qid} />
-                </div>
-                <div>
-                  <Label className="mb-1.5 block text-xs">QID Expiry Date <Req /></Label>
-                  <Input className={err('personal', personalMissing.qidExpiry)} type="date" value={fields.qidExpiry} onChange={(e) => update('qidExpiry', e.target.value)} disabled={submitting || lockedFields.qidExpiry} />
-                </div>
+                {!noQid && (
+                  <>
+                    <div>
+                      <Label className="mb-1.5 block text-xs">QID No. <Req /></Label>
+                      <Input className={err('personal', personalMissing.qid)} value={fields.qid} onChange={(e) => update('qid', e.target.value)} disabled={submitting} />
+                    </div>
+                    <div>
+                      <Label className="mb-1.5 block text-xs">QID Expiry Date <Req /></Label>
+                      <Input className={err('personal', personalMissing.qidExpiry)} type="date" value={fields.qidExpiry} onChange={(e) => update('qidExpiry', e.target.value)} disabled={submitting} />
+                    </div>
+                  </>
+                )}
                 <div>
                   <Label className="mb-1.5 block text-xs">Passport No. <Req /></Label>
-                  <Input className={err('personal', personalMissing.passportNumber)} value={fields.passportNumber} onChange={(e) => update('passportNumber', e.target.value)} disabled={submitting || lockedFields.passportNumber} />
+                  <Input className={err('personal', personalMissing.passportNumber)} value={fields.passportNumber} onChange={(e) => update('passportNumber', e.target.value)} disabled={submitting} />
                 </div>
                 <div>
                   <Label className="mb-1.5 block text-xs">Passport Expiry Date <Req /></Label>
-                  <Input className={err('personal', personalMissing.passportExpiry)} type="date" value={fields.passportExpiry} onChange={(e) => update('passportExpiry', e.target.value)} disabled={submitting || lockedFields.passportExpiry} />
+                  <Input className={err('personal', personalMissing.passportExpiry)} type="date" value={fields.passportExpiry} onChange={(e) => update('passportExpiry', e.target.value)} disabled={submitting} />
                 </div>
                 <div>
                   <Label className="mb-1.5 block text-xs">Nationality <Req /></Label>
-                  <Input className={err('personal', personalMissing.nationality)} value={fields.nationality} onChange={(e) => update('nationality', e.target.value)} disabled={submitting || lockedFields.nationality} />
+                  <NationalitySelect className={err('personal', personalMissing.nationality)} value={fields.nationality} onChange={(v) => update('nationality', v)} disabled={submitting} />
                 </div>
                 <div>
                   <Label className="mb-1.5 block text-xs">Date of Birth <Req /></Label>
-                  <Input className={err('personal', personalMissing.dob)} type="date" value={fields.dob} onChange={(e) => update('dob', e.target.value)} disabled={submitting || lockedFields.dob} />
+                  <Input className={err('personal', personalMissing.dob)} type="date" value={fields.dob} onChange={(e) => update('dob', e.target.value)} disabled={submitting} />
                 </div>
                 <div>
                   <Label className="mb-1.5 block text-xs">Gender <Req /></Label>
@@ -498,10 +669,7 @@ function FreelanceProfileFormContent() {
                 <div>
                   <Label className="mb-1.5 block text-xs">Phone Number <Req /></Label>
                   <div className="flex gap-1.5">
-                    <Select value={fields.phoneCountryCode} onValueChange={(v) => update('phoneCountryCode', v)} disabled={submitting}>
-                      <SelectTrigger className="w-24 shrink-0"><SelectValue /></SelectTrigger>
-                      <SelectContent>{COUNTRY_CODES.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>
-                    </Select>
+                    <CountryCodeSelect value={fields.phoneCountryCode} onChange={(v) => update('phoneCountryCode', v)} disabled={submitting} />
                     <Input className={err('personal', personalMissing.phoneNumber)} value={fields.phoneNumber} onChange={(e) => update('phoneNumber', e.target.value)} disabled={submitting} />
                   </div>
                 </div>
@@ -511,7 +679,7 @@ function FreelanceProfileFormContent() {
                 </div>
                 <div>
                   <Label className="mb-1.5 block text-xs">Residence Country <Req /></Label>
-                  <Input className={err('personal', personalMissing.residenceCountry)} value={fields.residenceCountry} onChange={(e) => update('residenceCountry', e.target.value)} disabled={submitting} />
+                  <CountrySelect className={err('personal', personalMissing.residenceCountry)} value={fields.residenceCountry} onChange={(v) => update('residenceCountry', v)} disabled={submitting} />
                 </div>
                 <div className="sm:col-span-2">
                   <Label className="mb-1.5 block text-xs">Address <Req /></Label>
@@ -564,10 +732,87 @@ function FreelanceProfileFormContent() {
                   </div>
                   <div>
                     <Label className="mb-1.5 block text-xs">Phone Number</Label>
-                    <Input className={err('personal', personalMissing.emergencyContactPhone)} value={fields.emergencyContactPhone} onChange={(e) => update('emergencyContactPhone', e.target.value)} disabled={submitting} />
+                    <div className="flex gap-1.5">
+                      <CountryCodeSelect value={fields.emergencyContactPhoneCountryCode} onChange={(v) => update('emergencyContactPhoneCountryCode', v)} disabled={submitting} />
+                      <Input className={err('personal', personalMissing.emergencyContactPhone)} value={fields.emergencyContactPhone} onChange={(e) => update('emergencyContactPhone', e.target.value)} disabled={submitting} />
+                    </div>
                   </div>
                 </div>
               </div>
+
+              {showResidency && (
+                <div className="rounded-lg border border-border p-4 space-y-3">
+                  <Label className="text-sm font-medium">Residency &amp; Required Documents / الإقامة والمستندات المطلوبة <Req /></Label>
+                  <div>
+                    <Label className="mb-1.5 block text-xs">Residency type / نوع الإقامة</Label>
+                    <Select
+                      value={fields.residencyType}
+                      onValueChange={(v) => setFields((prev) => ({ ...prev, residencyType: v as ResidencyType, canProvideResidencyDocs: null, residencyDocsNote: '' }))}
+                      disabled={submitting}
+                    >
+                      <SelectTrigger className={err('personal', personalMissing.residencyType)}><SelectValue placeholder="Select" /></SelectTrigger>
+                      <SelectContent>
+                        {(Object.keys(RESIDENCY_TYPES) as ResidencyType[]).map((type) => (
+                          <SelectItem key={type} value={type}>{RESIDENCY_TYPES[type].labelEn} / {RESIDENCY_TYPES[type].labelAr}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  {fields.residencyType && residencyDocs.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="rounded-md border border-border bg-muted/40 p-3 text-sm text-foreground">
+                        <p className="mb-2">You are kindly requested to provide the following documents <span className="font-semibold text-destructive">prior to your starting date</span>:</p>
+                        <ol className="list-decimal space-y-1 pl-5">
+                          {residencyDocs.map(residencyDocLine).map((d) => (
+                            <li key={d.en}>{d.en}{d.enNote && <> <span className="text-destructive">{d.enNote}</span></>}</li>
+                          ))}
+                        </ol>
+                        {residencyDocs.includes('noc') && (
+                          <p className="mt-2 italic font-bold text-destructive">Please note that the NOC is essential, and you cannot start working without this letter.</p>
+                        )}
+                      </div>
+                      <div dir="rtl" lang="ar" className="rounded-md border border-border bg-muted/40 p-3 text-right text-sm leading-relaxed text-foreground">
+                        <p className="mb-2">يُرجى التكرم بتقديم المستندات التالية <span className="font-semibold text-destructive">قبل تاريخ مباشرة العمل</span>:</p>
+                        <ol className="list-decimal space-y-1 pr-5">
+                          {residencyDocs.map(residencyDocLine).map((d) => (
+                            <li key={d.ar}>{d.ar}{d.arNote && <> <span className="text-destructive">{d.arNote}</span></>}</li>
+                          ))}
+                        </ol>
+                        {residencyDocs.includes('noc') && (
+                          <p className="mt-2 italic font-bold text-destructive">يرجى العلم بأن خطاب عدم الممانعة إلزامي، ولا يمكنك مباشرة العمل بدونه.</p>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                  {fields.residencyType && residencyDocs.length > 0 && (
+                    <div className="space-y-3">
+                      <Label className="text-sm font-medium block">
+                        Will you be able to provide these documents prior to your starting date? / هل ستتمكن من تقديم هذه المستندات قبل تاريخ مباشرة العمل؟ <Req />
+                      </Label>
+                      <div className="flex gap-2">
+                        <Button type="button" size="sm" variant={fields.canProvideResidencyDocs === true ? 'default' : 'outline'} onClick={() => update('canProvideResidencyDocs', true)} disabled={submitting}>Yes</Button>
+                        <Button type="button" size="sm" variant={fields.canProvideResidencyDocs === false ? 'default' : 'outline'} onClick={() => update('canProvideResidencyDocs', false)} disabled={submitting}>No</Button>
+                      </div>
+                      {showErrors.personal && personalMissing.canProvideResidencyDocs && (
+                        <p className="text-xs text-destructive">Please answer Yes or No.</p>
+                      )}
+                      {fields.canProvideResidencyDocs === false && (
+                        <div>
+                          <Label className="mb-1.5 block text-xs">Please explain why / يرجى توضيح السبب</Label>
+                          <Textarea
+                            rows={3}
+                            maxLength={1000}
+                            className={err('personal', personalMissing.residencyDocsNote)}
+                            value={fields.residencyDocsNote}
+                            onChange={(e) => update('residencyDocsNote', e.target.value)}
+                            disabled={submitting}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {showErrors.personal && !isPersonalComplete() && (
                 <p className="text-sm text-destructive font-medium">Please fill in every field outlined in red above.</p>
@@ -579,6 +824,10 @@ function FreelanceProfileFormContent() {
             {/* ============ 2. EDUCATION ============ */}
             <TabsContent value="education" className="mt-6 space-y-4">
               <p className="text-sm font-semibold text-destructive">Upload each qualification separately — don't merge them into one file. You can add up to {MAX_EDUCATION_ENTRIES} (e.g. Bachelor's, Master's, Doctorate).</p>
+              <div className="space-y-2 rounded-md border border-border bg-muted/40 p-3 text-sm text-foreground">
+                <p>A copy of your highest level of <span className="font-bold">education certificate</span> <span className="text-destructive">(TRANSLATED into Arabic from approved company)</span></p>
+                <p dir="rtl" lang="ar" className="text-right">نسخة من <span className="font-bold">شهادة أعلى مؤهل علمي</span> <span className="text-destructive">(مترجمة إلى اللغة العربية من مكتب ترجمة معتمد)</span></p>
+              </div>
               {education.map((entry, i) => {
                 const missing = educationMissing(entry);
                 return (
@@ -604,24 +853,30 @@ function FreelanceProfileFormContent() {
                         <Input className={err('education', missing.major)} value={entry.major} onChange={(e) => setEducation((prev) => prev.map((x, idx) => idx === i ? { ...x, major: e.target.value } : x))} disabled={submitting} />
                       </div>
                     </div>
-                    <div className="flex flex-wrap items-center gap-4">
-                      <div>
-                        <Label className={cn('mb-1.5 block text-xs', err('education', missing.attested) && 'text-destructive')}>Attested?</Label>
-                        <div className="flex gap-2">
-                          <Button type="button" size="sm" variant={entry.attested === true ? 'default' : 'outline'} onClick={() => setEducation((prev) => prev.map((x, idx) => idx === i ? { ...x, attested: true } : x))} disabled={submitting}>Yes</Button>
-                          <Button type="button" size="sm" variant={entry.attested === false ? 'default' : 'outline'} onClick={() => setEducation((prev) => prev.map((x, idx) => idx === i ? { ...x, attested: false } : x))} disabled={submitting}>No</Button>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="flex flex-wrap items-start gap-4">
+                        <div>
+                          <Label className={cn('mb-1.5 block text-xs', err('education', missing.attested) && 'text-destructive')}>Attested?</Label>
+                          <div className="flex gap-2">
+                            <Button type="button" size="sm" variant={entry.attested === true ? 'default' : 'outline'} onClick={() => setEducation((prev) => prev.map((x, idx) => idx === i ? { ...x, attested: true } : x))} disabled={submitting}>Yes</Button>
+                            <Button type="button" size="sm" variant={entry.attested === false ? 'default' : 'outline'} onClick={() => setEducation((prev) => prev.map((x, idx) => idx === i ? { ...x, attested: false } : x))} disabled={submitting}>No</Button>
+                          </div>
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <Label className="mb-1.5 block text-xs">Attach qualification file</Label>
+                          <FileInputButton label="Attach file" docName={`Qualification ${i + 1}`} file={entry.file} onSelect={(f) => setEducation((prev) => prev.map((e, idx) => idx === i ? { ...e, file: f } : e))} disabled={submitting} error={showErrors.education && missing.file} />
                         </div>
                       </div>
-                      <div className="flex-1 min-w-[180px]">
-                        <Label className="mb-1.5 block text-xs">Attach qualification file</Label>
-                        <FileInputButton label="Attach file" file={entry.file} onSelect={(f) => setEducation((prev) => prev.map((e, idx) => idx === i ? { ...e, file: f } : e))} disabled={submitting} error={showErrors.education && missing.file} />
+                      <div className="min-w-0">
+                        <Label className="mb-1.5 block text-xs">Arabic translated copy (optional)</Label>
+                        <FileInputButton label="Attach file" docName={`Qualification ${i + 1} (Arabic translation)`} file={entry.translatedFile} onSelect={(f) => setEducation((prev) => prev.map((e, idx) => idx === i ? { ...e, translatedFile: f } : e))} disabled={submitting} />
                       </div>
                     </div>
                   </div>
                 );
               })}
               {education.length < MAX_EDUCATION_ENTRIES && (
-                <Button type="button" variant="outline" size="sm" className="gap-1.5" onClick={() => setEducation((prev) => [...prev, { qualificationLevel: '', major: '', attested: null, file: null }])} disabled={submitting}>
+                <Button type="button" variant="outline" size="sm" className="gap-1.5" onClick={() => setEducation((prev) => [...prev, { qualificationLevel: '', major: '', attested: null, file: null, translatedFile: null }])} disabled={submitting}>
                   <Plus size={14} /> Add Qualification
                 </Button>
               )}
@@ -634,6 +889,10 @@ function FreelanceProfileFormContent() {
             {/* ============ 3. WORK EXPERIENCE ============ */}
             <TabsContent value="experience" className="mt-6 space-y-4">
               <p className="text-sm font-semibold text-destructive">Please upload your official experience certificate issued by the employer — a summary from your CV is not accepted — and it must include an Arabic translation.</p>
+              <div className="space-y-2 rounded-md border border-border bg-muted/40 p-3 text-sm text-foreground">
+                <p>A copy of your <span className="font-bold">all Working Experience letters</span> <span className="text-destructive">TRANSLATED in Arabic from approved company</span> (<span className="italic text-destructive">-After Graduation-</span> as mentioned in your CV)</p>
+                <p dir="rtl" lang="ar" className="text-right">نسخة من <span className="font-bold">جميع شهادات الخبرة العملية</span> <span className="text-destructive">مترجمة إلى اللغة العربية من مكتب ترجمة معتمد</span> (<span className="italic text-destructive">بعد التخرج</span> كما هو مذكور في سيرتك الذاتية)</p>
+              </div>
               {experience.map((entry, i) => {
                 const missing = experienceMissing(entry);
                 return (
@@ -660,7 +919,7 @@ function FreelanceProfileFormContent() {
                         <Input className={err('experience', missing.jobTitle)} value={entry.jobTitle} onChange={(e) => setExperience((prev) => prev.map((x, idx) => idx === i ? { ...x, jobTitle: e.target.value } : x))} disabled={submitting} />
                       </div>
                     </div>
-                    <FileInputButton label="Attach experience certificate" file={entry.file} onSelect={(f) => setExperience((prev) => prev.map((x, idx) => idx === i ? { ...x, file: f } : x))} disabled={submitting} error={showErrors.experience && missing.file} />
+                    <FileInputButton label="Attach experience certificate" docName={`Work experience letter ${i + 1}`} file={entry.file} onSelect={(f) => setExperience((prev) => prev.map((x, idx) => idx === i ? { ...x, file: f } : x))} disabled={submitting} error={showErrors.experience && missing.file} />
                   </div>
                 );
               })}
@@ -675,11 +934,11 @@ function FreelanceProfileFormContent() {
 
             {/* ============ 4. CERTIFICATES & TRAINING ============ */}
             <TabsContent value="certificates" className="mt-6 space-y-4">
-              <p className="text-sm font-semibold text-destructive">You can add up to {MAX_CERTIFICATE_ENTRIES} certificates or training records.</p>
+              <p className="text-sm font-semibold text-destructive">Certificates and training records are optional. You can add up to {MAX_CERTIFICATE_ENTRIES}.</p>
               {certificates.map((entry, i) => (
                 <div key={i} className="rounded-lg border border-border p-4 space-y-3">
                   <div className="flex items-center justify-between">
-                    <Label className="text-sm font-medium">Certificate {i + 1} <Req /></Label>
+                    <Label className="text-sm font-medium">Certificate {i + 1} <span className="text-xs font-normal text-muted-foreground">(optional)</span></Label>
                     {certificates.length > 1 && (
                       <Button type="button" variant="ghost" size="sm" className="text-destructive gap-1" onClick={() => setCertificates((prev) => prev.filter((_, idx) => idx !== i))} disabled={submitting}>
                         <Trash2 size={13} /> Remove
@@ -688,7 +947,7 @@ function FreelanceProfileFormContent() {
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <Input placeholder="Title (optional)" value={entry.title} onChange={(e) => setCertificates((prev) => prev.map((x, idx) => idx === i ? { ...x, title: e.target.value } : x))} disabled={submitting} />
-                    <FileInputButton label="Attach file" file={entry.file} onSelect={(f) => setCertificates((prev) => prev.map((x, idx) => idx === i ? { ...x, file: f } : x))} disabled={submitting} error={showErrors.certificates && !entry.file} />
+                    <FileInputButton label="Attach file" docName={`Certificate ${i + 1}`} file={entry.file} onSelect={(f) => setCertificates((prev) => prev.map((x, idx) => idx === i ? { ...x, file: f } : x))} disabled={submitting} error={showErrors.certificates && !!entry.title.trim() && !entry.file} />
                   </div>
                 </div>
               ))}
@@ -698,7 +957,7 @@ function FreelanceProfileFormContent() {
                 </Button>
               )}
               {showErrors.certificates && !isCertificatesComplete() && (
-                <p className="text-sm text-destructive font-medium">Please attach a file for every certificate above.</p>
+                <p className="text-sm text-destructive font-medium">Please attach a file for every certificate that has a title.</p>
               )}
               <Button className="w-full gap-1.5" onClick={() => handleTabChange(isPreHireCandidate ? 'declaration' : 'bank')}>
                 {isPreHireCandidate ? 'Next: Relatives & Declaration' : 'Next: Bank Account'}
@@ -718,39 +977,32 @@ function FreelanceProfileFormContent() {
                 </div>
                 {bankScanApplied && (
                   <div className="text-xs space-y-1 rounded-md bg-muted/50 p-2.5">
-                    <p className="text-foreground font-medium flex items-center gap-1.5"><ShieldCheck size={13} className="text-success" /> Fields the scan could read are filled in and locked below — fields it couldn't read stay open for you to type in.</p>
+                    <p className="text-foreground font-medium flex items-center gap-1.5"><ShieldCheck size={13} className="text-success" /> Fields the scan could read are filled in below — check them, and fill in any it couldn't read.</p>
                     {bankScanWarnings.length > 0 && <p className="text-warning">Couldn't read: {bankScanWarnings.join(', ')}</p>}
                   </div>
                 )}
               </div>
-              <div className="flex items-center justify-between">
-                <p className="text-xs text-muted-foreground">Locked fields came from the certificate scan. Bank certificates vary by bank, so double-check them — if one is wrong, click Edit to fix it.</p>
-                {Object.values(bankLockedFields).some(Boolean) && (
-                  <Button type="button" variant="outline" size="sm" className="shrink-0 ml-3" onClick={() => setBankLockedFields({})} disabled={submitting}>
-                    Edit
-                  </Button>
-                )}
-              </div>
+              <p className="text-xs text-muted-foreground">Bank certificates vary by bank, so double-check the details filled in from the scan.</p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <Label className="mb-1.5 block text-xs">Beneficiary Name <Req /></Label>
-                  <Input className={err('bank', bankMissing.bankBeneficiaryName)} value={fields.bankBeneficiaryName} onChange={(e) => update('bankBeneficiaryName', e.target.value)} disabled={submitting || bankLockedFields.bankBeneficiaryName} />
+                  <Input className={err('bank', bankMissing.bankBeneficiaryName)} value={fields.bankBeneficiaryName} onChange={(e) => update('bankBeneficiaryName', e.target.value)} disabled={submitting} />
                 </div>
                 <div>
                   <Label className="mb-1.5 block text-xs">Bank Name <Req /></Label>
-                  <Input className={err('bank', bankMissing.bankName)} value={fields.bankName} onChange={(e) => update('bankName', e.target.value)} disabled={submitting || bankLockedFields.bankName} />
+                  <Input className={err('bank', bankMissing.bankName)} value={fields.bankName} onChange={(e) => update('bankName', e.target.value)} disabled={submitting} />
                 </div>
                 <div>
                   <Label className="mb-1.5 block text-xs">Branch <Req /></Label>
-                  <Input className={err('bank', bankMissing.bankBranch)} value={fields.bankBranch} onChange={(e) => update('bankBranch', e.target.value)} disabled={submitting || bankLockedFields.bankBranch} />
+                  <Input className={err('bank', bankMissing.bankBranch)} value={fields.bankBranch} onChange={(e) => update('bankBranch', e.target.value)} disabled={submitting} />
                 </div>
                 <div>
                   <Label className="mb-1.5 block text-xs">Account Number <Req /></Label>
-                  <Input className={err('bank', bankMissing.bankAccountNumber)} value={fields.bankAccountNumber} onChange={(e) => update('bankAccountNumber', e.target.value)} disabled={submitting || bankLockedFields.bankAccountNumber} />
+                  <Input className={err('bank', bankMissing.bankAccountNumber)} value={fields.bankAccountNumber} onChange={(e) => update('bankAccountNumber', e.target.value)} disabled={submitting} />
                 </div>
                 <div>
                   <Label className="mb-1.5 block text-xs">IBAN Number <Req /></Label>
-                  <Input className={err('bank', bankMissing.bankIban)} value={fields.bankIban} onChange={(e) => update('bankIban', e.target.value)} disabled={submitting || bankLockedFields.bankIban} />
+                  <Input className={err('bank', bankMissing.bankIban)} value={fields.bankIban} onChange={(e) => update('bankIban', e.target.value)} disabled={submitting} />
                 </div>
               </div>
               {showErrors.bank && !isBankComplete() && (
@@ -787,13 +1039,17 @@ function FreelanceProfileFormContent() {
               </div>
 
               <div className="rounded-lg border border-border p-4">
-                <Label className="text-sm font-medium mb-2 block">Document Declaration</Label>
-                <Textarea readOnly rows={3} className="text-xs text-muted-foreground resize-none mb-3" value={
-                  'I declare that the details provided by me are true and accurate and all documents submitted for QBC are authentic and true. I understand that any false information may result in the immediate rejection of my application or termination of my contract.'
-                } />
+                <Label className="text-base font-semibold mb-3 block">Document Declaration</Label>
+                <div className="space-y-3 mb-4">
+                  <p className="text-sm font-semibold leading-relaxed text-foreground rounded-md border border-border bg-muted/40 p-4">{DECLARATION_EN}</p>
+                  <p dir="rtl" lang="ar" className="text-base font-bold leading-loose text-foreground text-right rounded-md border border-border bg-muted/40 p-4">{DECLARATION_AR}</p>
+                </div>
                 <label className="flex items-start gap-2.5 cursor-pointer">
                   <Checkbox checked={fields.declarationAccepted} onCheckedChange={(v) => update('declarationAccepted', v === true)} disabled={submitting} className={cn('mt-0.5', showErrors.declaration && !fields.declarationAccepted && 'border-destructive')} />
-                  <span className="text-sm text-foreground">I have read and agree to the above declaration. <Req /></span>
+                  <span className="flex flex-col gap-1 text-sm font-semibold text-foreground">
+                    <span>I have read and agree to the above declaration. <Req /></span>
+                    <span dir="rtl" lang="ar" className="text-right">أقر بأنني قرأت الإقرار أعلاه وأوافق عليه.</span>
+                  </span>
                 </label>
               </div>
 

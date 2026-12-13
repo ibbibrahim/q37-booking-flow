@@ -85,6 +85,28 @@ export interface HrContractAttachment {
   createdAt: string;
 }
 
+export interface HrEmployeeHiringDocuments {
+  hiringRequestId: number;
+  applicationRef: string | null;
+  interviewPdfUrl: string | null;
+  ceoApprovalLetterUrl: string | null;
+  startingDatePdfUrl: string | null;
+}
+
+export interface HrEmployeeContractDocument {
+  contractId: number;
+  applicationRef: string | null;
+  /** Batch kind ("New" / "Renewal"), or "Contract" when there is no batch. */
+  kind: string;
+  batchLabel: string | null;
+  status: string;
+  startDate: string | null;
+  endDate: string | null;
+  pdfUrl: string | null;
+  approvalLetterUrl: string | null;
+  certificateUrl: string | null;
+}
+
 export interface HrEmployee {
   id: number;
   contractType: HrContractType;
@@ -120,7 +142,7 @@ export interface HrEmployee {
   educationLevel: string | null;
   fieldOfStudy: string | null;
 
-  qid: string;
+  qid: string | null;
   qidExpiry: string | null;
   passportNumber: string | null;
   passportExpiry: string | null;
@@ -133,6 +155,7 @@ export interface HrEmployee {
 
   status: HrEmployeeStatus;
   statusNote: string | null;
+  statusEffectiveDate: string | null;
 
   reward: string | null;
   profilePictureUrl: string | null;
@@ -151,6 +174,8 @@ export interface HrEmployee {
   residenceCountry: string | null;
   languages: string | null;
   cvUrl: string | null;
+  qidImageUrl: string | null;
+  passportImageUrl: string | null;
   employerNocLetterUrl: string | null;
   employerEstablishmentCardUrl: string | null;
   residencyType: string | null;
@@ -178,8 +203,23 @@ export interface HrEmployee {
   historyEvents: HrEmployeeHistoryEvent[];
   contractAttachments: HrContractAttachment[];
 
+  /** Detail endpoint only — list endpoints don't send these. */
+  hiringDocuments?: HrEmployeeHiringDocuments | null;
+  contractDocuments?: HrEmployeeContractDocument[];
+
   createdAt: string;
   updatedAt: string;
+}
+
+export type HrEmployeeDocumentSlot =
+  | 'cv' | 'employer-noc' | 'establishment-card' | 'sponsor-qid' | 'bank-certificate' | 'qid-image' | 'passport';
+
+/** One downloadable document in the "Download all" bundle, in HR's order. */
+export interface DocumentBundleItem {
+  key: string;
+  group: string;
+  label: string;
+  fileName: string;
 }
 
 export interface HrEmployeeEducation {
@@ -188,6 +228,7 @@ export interface HrEmployeeEducation {
   major: string | null;
   attested: boolean;
   fileUrl: string;
+  translatedFileUrl?: string | null;
 }
 
 export interface HrEmployeeExperience {
@@ -237,6 +278,7 @@ export interface CreateHrEmployeeDto {
   monthlyRate?: number | null;
   status: HrEmployeeStatus;
   statusNote?: string | null;
+  statusEffectiveDate?: string | null;
   reward?: string | null;
 }
 
@@ -263,6 +305,7 @@ export interface HrEmployeeListResult {
 export interface UpdateHrEmployeeStatusDto {
   status: HrEmployeeStatus;
   statusNote?: string | null;
+  statusEffectiveDate?: string | null;
 }
 
 export interface HrQidScanResult {

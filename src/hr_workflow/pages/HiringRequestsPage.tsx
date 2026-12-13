@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import * as RadioGroupPrimitive from '@radix-ui/react-radio-group';
 import { useSignalR } from '@/contexts/SignalRContext';
 import {
   AlertCircle, BadgeCheck, Briefcase, Building2, Calendar, CheckCircle2, ChevronRight, Clock, ClipboardList, Copy,
-  FileSignature, FileText, Home, Info, Landmark, Link as LinkIcon, Loader2, PenTool, Phone, Plus, Save, ScanLine, Search as SearchIcon, Tag,
-  ShieldCheck, Upload, UserX, Users, UserCheck, X, XCircle,
+  FileSignature, FileText, Home, Info, Landmark, Link as LinkIcon, Loader2, PenTool, Pencil, Phone, Plus, Save, ScanLine, Search as SearchIcon, Tag,
+  ShieldCheck, Trash2, Upload, UserX, Users, UserCheck, X, XCircle,
   type LucideIcon,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -32,6 +32,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ListFilterBar, FilterActiveFiltersRow } from '@/components/ui/list-filter-bar';
 import { ListPaginationBar, getInitialPage, getInitialPageSize } from '@/components/ui/list-pagination-bar';
 import { cn } from '@/lib/utils';
@@ -47,7 +48,14 @@ import { SignaturePad } from '../components/SignaturePad';
 import { stampEmployeeStartSignature } from '../utils/hiringFormsPdf';
 import { formatDate } from '../utils/hrUtils';
 import { isQatariNationality } from '../data/nameData';
-import { RESIDENCY_TYPES, type ResidencyDocKey, type ResidencyType } from '../types/freelanceProfile';
+import { CountrySelect } from '../components/CountrySelect';
+import { EditableFileRow } from '../components/documents/EditableFileRow';
+import { EntryEditDialog } from '../components/documents/EntryEditDialog';
+import {
+  RESIDENCY_TYPES,
+  type FreelanceProfileDocumentSlot, type FreelanceProfileSubmission, type ProfileEntryPayload, type ProfileEntryType,
+  type ResidencyDocKey, type ResidencyType, type UpdateFreelanceProfileDetailsDto,
+} from '../types/freelanceProfile';
 import {
   HIRING_REQUEST_STATUS_LABELS,
   type HiringRequestDetail, type HiringRequestStatus, type InterviewRecommendation,
@@ -57,6 +65,11 @@ const STAGE_ORDER: HiringRequestStatus[] = [
   'Requested', 'LinkGenerated', 'ProfileSubmitted', 'InterviewSubmitted',
   'AwaitingCeoApproval', 'CeoApproved', 'StartingDateSet', 'Converted',
 ];
+
+// Hiring statuses where HRAdmin can no longer edit the candidate's details/documents.
+const NON_EDITABLE_STATUSES = ['Converted', 'NotStarted', 'Rejected'];
+// Department can only change before the interview.
+const DEPARTMENT_EDITABLE_STATUSES = ['Requested', 'LinkGenerated', 'ProfileSubmitted'];
 
 const STAGE_LABELS: Partial<Record<HiringRequestStatus, string>> = {
   Requested: 'Requested',
@@ -566,6 +579,7 @@ interface DetailModalProps {
 function DetailModal({ detail, loading, isHRAdmin, isDepartmentCoordinator, busy, setBusy, onClose, onChanged, showToast }: any) {
   const navigate = useNavigate();
   const [ceoOpen, setCeoOpen] = useState(false);
+  const [basicsOpen, setBasicsOpen] = useState(false);
   const [gmApproveOpen, setGmApproveOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
   const [notStartedReason, setNotStartedReason] = useState('');
@@ -669,6 +683,14 @@ function DetailModal({ detail, loading, isHRAdmin, isDepartmentCoordinator, busy
 
               <div className="flex-1 min-h-0 overflow-y-auto p-5 pt-3">
                 <TabsContent value="overview" className="mt-0 space-y-4 text-sm pb-1">
+                  {isHRAdmin && !NON_EDITABLE_STATUSES.includes(detail.status) && (
+                    <div className="flex justify-end">
+                      <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setBasicsOpen(true)}>
+                        <Pencil size={13} /> Edit
+                      </Button>
+                    </div>
+                  )}
+                  <ResidencyDocsNoticeById submissionId={detail.freelanceProfileSubmissionId} compact />
                   <div className="grid grid-cols-2 gap-3 bg-muted/30 rounded-lg border border-border p-3.5">
                     <p className="flex items-center gap-1.5"><Briefcase size={13} className="text-muted-foreground" /> <span className="text-muted-foreground">Position:</span> {detail.positionTitle}</p>
                     <p className="flex items-center gap-1.5"><Users size={13} className="text-muted-foreground" /> <span className="text-muted-foreground">Department:</span> {detail.departmentNameEn}</p>
@@ -906,7 +928,13 @@ function DetailModal({ detail, loading, isHRAdmin, isDepartmentCoordinator, busy
                 </TabsContent>
 
                 <TabsContent value="profile" className="mt-0">
-                  <CandidateProfileTab submissionId={detail.freelanceProfileSubmissionId} />
+                  <CandidateProfileTab
+                    submissionId={detail.freelanceProfileSubmissionId}
+                    requestId={detail.id}
+                    status={detail.status}
+                    convertedEmployeeId={detail.convertedEmployeeId}
+                    isHRAdmin={isHRAdmin}
+                  />
                 </TabsContent>
 
                 <TabsContent value="interview" className="mt-0">
@@ -925,6 +953,14 @@ function DetailModal({ detail, loading, isHRAdmin, isDepartmentCoordinator, busy
           </>
         )}
       </div>
+
+      {detail && basicsOpen && (
+        <EditBasicsDialog
+          detail={detail}
+          onClose={() => setBasicsOpen(false)}
+          onSaved={() => { setBasicsOpen(false); onChanged(); }}
+        />
+      )}
 
       {detail && ceoOpen && (
         <CeoApprovalModal
@@ -1293,9 +1329,9 @@ function Modal({ title, onClose, children, wide }: { title: string; onClose: () 
   );
 }
 
-function SectionHeading({ icon, children }: { icon: React.ReactNode; children: React.ReactNode }) {
+function SectionHeading({ icon, children, className }: { icon: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
-    <p className="text-xs font-semibold text-foreground uppercase tracking-wide flex items-center gap-1.5 mb-2">
+    <p className={cn('text-xs font-semibold text-foreground uppercase tracking-wide flex items-center gap-1.5 mb-2', className)}>
       {icon}{children}
     </p>
   );
@@ -1322,17 +1358,208 @@ function Field({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
+/** Overview-tab "Edit" dialog (HRAdmin) — name, email, position and, until
+ * the interview, department. */
+function EditBasicsDialog({ detail, onClose, onSaved }: { detail: HiringRequestDetail; onClose: () => void; onSaved: () => void }) {
+  const { showToast } = useToast();
+  const queryClient = useQueryClient();
+  const departmentsQuery = useQuery({ queryKey: ['hr-departments'], queryFn: hrApi.getDepartments });
+  const [candidateName, setCandidateName] = useState(detail.candidateName);
+  const [candidateEmail, setCandidateEmail] = useState(detail.candidateEmail ?? '');
+  const [positionTitle, setPositionTitle] = useState(detail.positionTitle);
+  const [departmentId, setDepartmentId] = useState(String(detail.departmentId));
+  const [saving, setSaving] = useState(false);
+  const canChangeDepartment = DEPARTMENT_EDITABLE_STATUSES.includes(detail.status);
+
+  const handleSave = async () => {
+    if (!candidateName.trim() || !positionTitle.trim()) {
+      showToast('Candidate name and position title are required.', 'error');
+      return;
+    }
+    setSaving(true);
+    try {
+      await hiringRequestApi.updateBasics(detail.id, {
+        candidateName: candidateName.trim(),
+        candidateEmail: candidateEmail.trim() || null,
+        positionTitle: positionTitle.trim(),
+        departmentId: Number(departmentId),
+      });
+      queryClient.invalidateQueries({ queryKey: ['hr-hiring-request-audit', detail.id] });
+      showToast('Request details updated.', 'success');
+      onSaved();
+    } catch (err) {
+      showToast(getApiErrorMessage(err, 'Failed to update request details.'), 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o && !saving) onClose(); }}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Edit request details</DialogTitle>
+          <DialogDescription>
+            {canChangeDepartment ? 'Update the candidate and position details.' : 'The department can no longer be changed once the interview stage is reached.'}
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-3 px-6 pb-2">
+          <div>
+            <Label className="mb-1.5 block">Candidate Name</Label>
+            <Input value={candidateName} onChange={(e) => setCandidateName(e.target.value)} disabled={saving} />
+          </div>
+          <div>
+            <Label className="mb-1.5 block">Candidate Email</Label>
+            <Input type="email" value={candidateEmail} onChange={(e) => setCandidateEmail(e.target.value)} disabled={saving} />
+          </div>
+          <div>
+            <Label className="mb-1.5 block">Position Title</Label>
+            <Input value={positionTitle} onChange={(e) => setPositionTitle(e.target.value)} disabled={saving} />
+          </div>
+          <div>
+            <Label className="mb-1.5 block">Department</Label>
+            <Select value={departmentId} onValueChange={setDepartmentId} disabled={saving || !canChangeDepartment}>
+              <SelectTrigger><SelectValue placeholder="Select department" /></SelectTrigger>
+              <SelectContent>
+                {(departmentsQuery.data ?? []).map((d) => (
+                  <SelectItem key={d.id} value={String(d.id)}>{d.nameEn}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" disabled={saving} onClick={onClose}>Cancel</Button>
+          <Button disabled={saving} onClick={handleSave}>
+            {saving && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />} Save
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** A read-only Field that turns into an Input while the Profile tab is being edited. */
+function EditableField({ label, value, display, editing, onChange, type = 'text', select }: {
+  label: string;
+  value: string;
+  display: React.ReactNode;
+  editing: boolean;
+  onChange: (v: string) => void;
+  type?: 'text' | 'date';
+  select?: 'country' | 'nationality';
+}) {
+  if (!editing) return <Field label={label} value={display} />;
+  return (
+    <div>
+      <Label className="text-[11px] text-muted-foreground mb-1 block">{label}</Label>
+      {select ? (
+        <CountrySelect mode={select} value={value} onChange={onChange} className="h-8 text-sm" />
+      ) : (
+        <Input type={type} value={value} onChange={(e) => onChange(e.target.value)} className="h-8 text-sm" />
+      )}
+    </div>
+  );
+}
+
+type ProfileForm = Record<Exclude<keyof UpdateFreelanceProfileDetailsDto, 'title'>, string>;
+
+function toProfileForm(p: FreelanceProfileSubmission): ProfileForm {
+  const date = (v: string | null) => (v ? v.slice(0, 10) : '');
+  return {
+    fullNameEn: p.fullNameEn ?? '', fullNameAr: p.fullNameAr ?? '', qid: p.qid ?? '', qidExpiry: date(p.qidExpiry),
+    passportNumber: p.passportNumber ?? '', passportExpiry: date(p.passportExpiry), nationality: p.nationality ?? '',
+    dob: date(p.dob), gender: p.gender ?? '', bloodType: p.bloodType ?? '', maritalStatus: p.maritalStatus ?? '',
+    employer: p.employer ?? '', residenceCountry: p.residenceCountry ?? '', languages: p.languages ?? '',
+    phoneNumber: p.phoneNumber ?? '', personalEmail: p.personalEmail ?? '', address: p.address ?? '',
+    emergencyContactName: p.emergencyContactName ?? '', emergencyContactRelationship: p.emergencyContactRelationship ?? '',
+    emergencyContactPhone: p.emergencyContactPhone ?? '',
+  };
+}
+
 /** The candidate's submitted profile — personal info, emergency contact,
  * documents, education/experience/certificate files, bank details, relative
  * declarations. Same source data the HRAdmin review queue uses
- * (FreelanceProfileReviewPage), just read-only here and reusable by
- * Coordinators too. */
-function CandidateProfileTab({ submissionId }: { submissionId: number | null }) {
+ * (FreelanceProfileReviewPage), read-only for Coordinators; HRAdmin can edit
+ * it (details, documents, entries) while the hiring request is in progress. */
+/** Residency documents the candidate declared at submit time. Warning when
+ * they said they can't provide them, a quiet success line when they can.
+ * Renders nothing when the candidate wasn't asked (canProvideResidencyDocs null). */
+function ResidencyDocsNotice({ submission, compact = false }: {
+  submission: FreelanceProfileSubmission | undefined;
+  compact?: boolean;
+}) {
+  if (!submission || submission.canProvideResidencyDocs === null || submission.canProvideResidencyDocs === undefined) return null;
+  const type = submission.residencyType;
+  const docNames: Record<ResidencyDocKey, string> = {
+    noc: type === 'Family' ? 'Sponsor NOC letter' : 'NOC letter',
+    establishmentCard: 'Company establishment card',
+    sponsorQid: "Sponsor's QID",
+  };
+  const docs = type ? RESIDENCY_TYPES[type].docs.map((k) => docNames[k]).join(', ') : '';
+  const can = submission.canProvideResidencyDocs;
+  return (
+    <div
+      className={cn(
+        'rounded-lg border flex items-start gap-2',
+        compact ? 'p-2.5 text-xs' : 'p-3.5 text-sm',
+        can ? 'bg-success/10 text-success border-success/30' : 'bg-warning/10 text-warning border-warning/30'
+      )}
+    >
+      {can ? <CheckCircle2 size={compact ? 13 : 15} className="mt-0.5 shrink-0" /> : <AlertCircle size={compact ? 13 : 15} className="mt-0.5 shrink-0" />}
+      <div className="space-y-0.5">
+        <p className="font-medium">
+          {can
+            ? `Candidate confirmed they will provide: ${docs}`
+            : `Candidate stated they cannot provide: ${docs}`}
+        </p>
+        {!can && submission.residencyDocsNote && <p>Reason: {submission.residencyDocsNote}</p>}
+      </div>
+    </div>
+  );
+}
+
+/** Same notice for places that only have the submission id — shares the
+ * cached submission query with CandidateProfileTab / StartingDateTab. */
+function ResidencyDocsNoticeById({ submissionId, compact }: { submissionId: number | null; compact?: boolean }) {
   const query = useQuery({
     queryKey: ['hr-freelance-profile-submission', submissionId],
     queryFn: () => freelanceProfileReviewApi.getById(submissionId as number),
     enabled: submissionId !== null,
   });
+  return <ResidencyDocsNotice submission={query.data} compact={compact} />;
+}
+
+function CandidateProfileTab({ submissionId, requestId, status, convertedEmployeeId, isHRAdmin }: {
+  submissionId: number | null;
+  requestId: number;
+  status: HiringRequestStatus;
+  convertedEmployeeId: number | null;
+  isHRAdmin: boolean;
+}) {
+  const queryClient = useQueryClient();
+  const { showToast } = useToast();
+  const query = useQuery({
+    queryKey: ['hr-freelance-profile-submission', submissionId],
+    queryFn: () => freelanceProfileReviewApi.getById(submissionId as number),
+    enabled: submissionId !== null,
+  });
+
+  const [editing, setEditing] = useState(false);
+  const [form, setForm] = useState<ProfileForm | null>(null);
+  const [savingDetails, setSavingDetails] = useState(false);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [entryDialog, setEntryDialog] = useState<{
+    type: ProfileEntryType;
+    entry?: { id: number; initial: Record<string, string | boolean | null> };
+  } | null>(null);
+  // translationOnly: remove just an education row's Arabic translated copy
+  // (the entry and its original file stay) — carries the row's current fields
+  // because the update endpoint takes the full education payload.
+  const [entryToDelete, setEntryToDelete] = useState<{
+    type: ProfileEntryType; id: number; label: string;
+    translationOnly?: { qualificationLevel: string; major: string; attested: boolean };
+  } | null>(null);
 
   if (submissionId === null) {
     return <p className="text-sm text-muted-foreground py-8 text-center">The candidate hasn't submitted their profile yet.</p>;
@@ -1345,43 +1572,182 @@ function CandidateProfileTab({ submissionId }: { submissionId: number | null }) 
     return <p className="text-sm text-destructive py-8 text-center">Failed to load the candidate's profile.</p>;
   }
 
+  const canEdit = isHRAdmin && !NON_EDITABLE_STATUSES.includes(status);
+  const isEditing = canEdit && editing;
+  const f = form ?? toProfileForm(p);
+  const setField = (key: keyof ProfileForm) => (v: string) => setForm({ ...f, [key]: v });
+
+  // After any successful edit: cache the returned submission and refresh the
+  // request detail + audit trail (the backend logs a ProfileEdited event).
+  const applyUpdated = (updated: FreelanceProfileSubmission) => {
+    queryClient.setQueryData(['hr-freelance-profile-submission', submissionId], updated);
+    queryClient.invalidateQueries({ queryKey: ['hr-freelance-profile-submission', submissionId] });
+    queryClient.invalidateQueries({ queryKey: ['hr-hiring-request', requestId] });
+    queryClient.invalidateQueries({ queryKey: ['hr-hiring-requests'] });
+    queryClient.invalidateQueries({ queryKey: ['hr-hiring-request-audit', requestId] });
+  };
+
+  // Rethrows on failure so EntryEditDialog can stay open for a retry.
+  const runEdit = async (key: string, fn: () => Promise<FreelanceProfileSubmission>, successMsg: string) => {
+    setBusyKey(key);
+    try {
+      applyUpdated(await fn());
+      showToast(successMsg, 'success');
+    } catch (err) {
+      showToast(getApiErrorMessage(err, 'Failed to save changes.'), 'error');
+      throw err;
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const startEditing = () => { setForm(toProfileForm(p)); setEditing(true); };
+  const stopEditing = () => { setEditing(false); setForm(null); };
+
+  const handleSaveDetails = async () => {
+    if (!f.fullNameEn.trim()) {
+      showToast('Full name (EN) is required.', 'error');
+      return;
+    }
+    const orNull = (v: string) => (v.trim() ? v.trim() : null);
+    const dto: UpdateFreelanceProfileDetailsDto = {
+      title: p.title,
+      fullNameEn: f.fullNameEn.trim(),
+      fullNameAr: orNull(f.fullNameAr), qid: orNull(f.qid), qidExpiry: orNull(f.qidExpiry),
+      passportNumber: orNull(f.passportNumber), passportExpiry: orNull(f.passportExpiry),
+      nationality: orNull(f.nationality), dob: orNull(f.dob), gender: orNull(f.gender),
+      bloodType: orNull(f.bloodType), maritalStatus: orNull(f.maritalStatus), employer: orNull(f.employer),
+      residenceCountry: orNull(f.residenceCountry), languages: orNull(f.languages),
+      phoneNumber: orNull(f.phoneNumber), personalEmail: orNull(f.personalEmail), address: orNull(f.address),
+      emergencyContactName: orNull(f.emergencyContactName),
+      emergencyContactRelationship: orNull(f.emergencyContactRelationship),
+      emergencyContactPhone: orNull(f.emergencyContactPhone),
+    };
+    setSavingDetails(true);
+    try {
+      applyUpdated(await freelanceProfileReviewApi.updateDetails(p.id, dto));
+      showToast('Profile details saved.', 'success');
+      setForm(null);
+    } catch (err) {
+      showToast(getApiErrorMessage(err, 'Failed to save profile details.'), 'error');
+    } finally {
+      setSavingDetails(false);
+    }
+  };
+
+  const saveEntry = async (payload: ProfileEntryPayload, file?: File, translatedFile?: File) => {
+    if (!entryDialog) return;
+    const { type, entry } = entryDialog;
+    if (entry) {
+      await runEdit(`${type}-${entry.id}`, () => freelanceProfileReviewApi.updateEntry(p.id, type, entry.id, payload, file, translatedFile), 'Entry updated.');
+    } else {
+      await runEdit(`${type}-new`, () => freelanceProfileReviewApi.addEntry(p.id, type, payload, file, translatedFile), 'Entry added.');
+    }
+  };
+
+  const confirmDeleteEntry = () => {
+    if (!entryToDelete) return;
+    const { type, id: entryId, translationOnly } = entryToDelete;
+    setEntryToDelete(null);
+    if (translationOnly) {
+      runEdit(`${type}-${entryId}`, () => freelanceProfileReviewApi.updateEntry(p.id, 'education', entryId, { ...translationOnly, removeTranslatedFile: true }), 'Arabic translation removed.').catch(() => {});
+      return;
+    }
+    runEdit(`${type}-${entryId}`, () => freelanceProfileReviewApi.deleteEntry(p.id, type, entryId), 'Entry deleted.').catch(() => {});
+  };
+
+  const docs: Array<{ slot: FreelanceProfileDocumentSlot; label: string; url: string | null }> = [
+    { slot: 'qid-image', label: 'QID Image', url: p.qidImageUrl },
+    { slot: 'passport', label: 'Passport Copy', url: p.passportImageUrl },
+    { slot: 'photo', label: 'Photo', url: p.photoUrl },
+    { slot: 'cv', label: 'CV / Resume', url: p.cvUrl },
+    { slot: 'employer-noc', label: p.residencyType === 'Family' ? 'NOC Letter (Sponsor)' : 'Employer NOC Letter', url: p.employerNocLetterUrl },
+    { slot: 'establishment-card', label: 'Establishment Card', url: p.employerEstablishmentCardUrl },
+    { slot: 'sponsor-qid', label: "Sponsor's QID", url: p.sponsorQidUrl },
+    { slot: 'bank-certificate', label: 'Bank Certificate', url: p.bankCertificateUrl },
+  ];
+
+  const entryActions = (type: ProfileEntryType, entryId: number, label: string, initial: Record<string, string | boolean | null>) =>
+    isEditing && (
+      <>
+        <Button size="sm" variant="ghost" className="h-7 w-7 p-0" title="Edit" disabled={busyKey === `${type}-${entryId}`}
+          onClick={() => setEntryDialog({ type, entry: { id: entryId, initial } })}>
+          <Pencil size={13} />
+        </Button>
+        <Button size="sm" variant="ghost" className="h-7 w-7 p-0" title="Delete" disabled={busyKey === `${type}-${entryId}`}
+          onClick={() => setEntryToDelete({ type, id: entryId, label })}>
+          <Trash2 size={13} className="text-destructive" />
+        </Button>
+      </>
+    );
+
+  const addEntryButton = (type: ProfileEntryType) =>
+    isEditing && (
+      <Button size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs" onClick={() => setEntryDialog({ type })}>
+        <Plus size={12} /> Add
+      </Button>
+    );
+
   return (
     <div className="space-y-5 text-sm">
+      <ResidencyDocsNotice submission={p} />
+      {(canEdit || (status === 'Converted' && convertedEmployeeId)) && (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {status === 'Converted' && convertedEmployeeId && (
+            <Link to={`/hr/employees/freelance/${convertedEmployeeId}`} className="text-xs text-primary underline">
+              Edit on employee record →
+            </Link>
+          )}
+          {canEdit && (isEditing ? (
+            <>
+              <Button size="sm" variant="outline" disabled={savingDetails} onClick={stopEditing}>Done</Button>
+              <Button size="sm" className="gap-1.5" disabled={savingDetails} onClick={handleSaveDetails}>
+                {savingDetails ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save size={13} />} Save details
+              </Button>
+            </>
+          ) : (
+            <Button size="sm" variant="outline" className="gap-1.5" onClick={startEditing}>
+              <Pencil size={13} /> Edit
+            </Button>
+          ))}
+        </div>
+      )}
+
       <div className="rounded-lg border border-border bg-muted/30 p-3.5">
         <SectionHeading icon={<Users size={12} />}>Personal Information</SectionHeading>
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2.5">
-          <Field label="Full Name (EN)" value={p.fullNameEn} />
-          <Field label="Full Name (AR)" value={p.fullNameAr} />
-          <Field label="QID" value={p.qid} />
-          <Field label="QID Expiry" value={p.qidExpiry ? formatDate(p.qidExpiry) : null} />
-          <Field label="Passport No." value={p.passportNumber} />
-          <Field label="Passport Expiry" value={p.passportExpiry ? formatDate(p.passportExpiry) : null} />
-          <Field label="Nationality" value={p.nationality} />
-          <Field label="Date of Birth" value={p.dob ? formatDate(p.dob) : null} />
-          <Field label="Gender" value={p.gender} />
-          <Field label="Blood Type" value={p.bloodType} />
-          <Field label="Marital Status" value={p.maritalStatus} />
-          <Field label="Employer" value={p.employer} />
-          <Field label="Residence Country" value={p.residenceCountry} />
-          <Field label="Languages" value={p.languages} />
+          <EditableField editing={isEditing} label="Full Name (EN)" value={f.fullNameEn} display={p.fullNameEn} onChange={setField('fullNameEn')} />
+          <EditableField editing={isEditing} label="Full Name (AR)" value={f.fullNameAr} display={p.fullNameAr} onChange={setField('fullNameAr')} />
+          <EditableField editing={isEditing} label="QID" value={f.qid} display={p.qid} onChange={setField('qid')} />
+          <EditableField editing={isEditing} type="date" label="QID Expiry" value={f.qidExpiry} display={p.qidExpiry ? formatDate(p.qidExpiry) : null} onChange={setField('qidExpiry')} />
+          <EditableField editing={isEditing} label="Passport No." value={f.passportNumber} display={p.passportNumber} onChange={setField('passportNumber')} />
+          <EditableField editing={isEditing} type="date" label="Passport Expiry" value={f.passportExpiry} display={p.passportExpiry ? formatDate(p.passportExpiry) : null} onChange={setField('passportExpiry')} />
+          <EditableField editing={isEditing} label="Nationality" value={f.nationality} display={p.nationality} onChange={setField('nationality')} select="nationality" />
+          <EditableField editing={isEditing} type="date" label="Date of Birth" value={f.dob} display={p.dob ? formatDate(p.dob) : null} onChange={setField('dob')} />
+          <EditableField editing={isEditing} label="Gender" value={f.gender} display={p.gender} onChange={setField('gender')} />
+          <EditableField editing={isEditing} label="Blood Type" value={f.bloodType} display={p.bloodType} onChange={setField('bloodType')} />
+          <EditableField editing={isEditing} label="Marital Status" value={f.maritalStatus} display={p.maritalStatus} onChange={setField('maritalStatus')} />
+          <EditableField editing={isEditing} label="Employer" value={f.employer} display={p.employer} onChange={setField('employer')} />
+          <EditableField editing={isEditing} label="Residence Country" value={f.residenceCountry} display={p.residenceCountry} onChange={setField('residenceCountry')} select="country" />
+          <EditableField editing={isEditing} label="Languages" value={f.languages} display={p.languages} onChange={setField('languages')} />
         </div>
       </div>
 
       <div className="rounded-lg border border-border p-3.5">
         <SectionHeading icon={<Phone size={12} />}>Contact</SectionHeading>
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2.5">
-          <Field label="Phone" value={p.phoneNumber} />
-          <Field label="Personal Email" value={p.personalEmail} />
-          <Field label="Address" value={p.address} />
+          <EditableField editing={isEditing} label="Phone" value={f.phoneNumber} display={p.phoneNumber} onChange={setField('phoneNumber')} />
+          <EditableField editing={isEditing} label="Personal Email" value={f.personalEmail} display={p.personalEmail} onChange={setField('personalEmail')} />
+          <EditableField editing={isEditing} label="Address" value={f.address} display={p.address} onChange={setField('address')} />
         </div>
       </div>
 
       <div className="rounded-lg border border-border p-3.5">
         <SectionHeading icon={<Users size={12} />}>Emergency Contact</SectionHeading>
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2.5">
-          <Field label="Name" value={p.emergencyContactName} />
-          <Field label="Relationship" value={p.emergencyContactRelationship} />
-          <Field label="Phone" value={p.emergencyContactPhone} />
+          <EditableField editing={isEditing} label="Name" value={f.emergencyContactName} display={p.emergencyContactName} onChange={setField('emergencyContactName')} />
+          <EditableField editing={isEditing} label="Relationship" value={f.emergencyContactRelationship} display={p.emergencyContactRelationship} onChange={setField('emergencyContactRelationship')} />
+          <EditableField editing={isEditing} label="Phone" value={f.emergencyContactPhone} display={p.emergencyContactPhone} onChange={setField('emergencyContactPhone')} />
         </div>
       </div>
 
@@ -1394,58 +1760,134 @@ function CandidateProfileTab({ submissionId }: { submissionId: number | null }) 
               : p.residencyType}
           </p>
         )}
-        <div className="flex flex-wrap gap-2">
-          <FileChip label="QID Image" url={p.qidImageUrl} />
-          <FileChip label="Photo" url={p.photoUrl} />
-          <FileChip label="CV / Resume" url={p.cvUrl} />
-          <FileChip label={p.residencyType === 'Family' ? 'NOC Letter (Sponsor)' : 'Employer NOC Letter'} url={p.employerNocLetterUrl} />
-          <FileChip label="Establishment Card" url={p.employerEstablishmentCardUrl} />
-          <FileChip label="Sponsor's QID" url={p.sponsorQidUrl} />
-          <FileChip label="Bank Certificate" url={p.bankCertificateUrl} />
-        </div>
-        {!p.qidImageUrl && !p.photoUrl && !p.cvUrl && !p.employerNocLetterUrl && !p.employerEstablishmentCardUrl && !p.sponsorQidUrl && !p.bankCertificateUrl && (
-          <p className="text-xs text-muted-foreground">No documents on file.</p>
+        {isEditing ? (
+          <div className="space-y-2">
+            {docs.map((d) => (
+              <EditableFileRow
+                key={d.slot}
+                label={d.label}
+                url={d.url}
+                editing
+                busy={busyKey === d.slot}
+                onReplace={(file) => {
+                  runEdit(d.slot, () => freelanceProfileReviewApi.replaceDocument(p.id, d.slot, file), `${d.label} saved.`).catch(() => {});
+                }}
+                onRemove={() => {
+                  runEdit(d.slot, () => freelanceProfileReviewApi.removeDocument(p.id, d.slot), `${d.label} removed.`).catch(() => {});
+                }}
+              />
+            ))}
+          </div>
+        ) : (
+          <>
+            <div className="flex flex-wrap gap-2">
+              {docs.map((d) => <FileChip key={d.slot} label={d.label} url={d.url} />)}
+            </div>
+            {docs.every((d) => !d.url) && (
+              <p className="text-xs text-muted-foreground">No documents on file.</p>
+            )}
+          </>
         )}
       </div>
 
-      {p.education.length > 0 && (
+      {(p.education.length > 0 || isEditing) && (
         <div className="rounded-lg border border-border p-3.5">
-          <SectionHeading icon={<FileText size={12} />}>Education</SectionHeading>
+          <div className="flex items-center gap-3 mb-2">
+            <SectionHeading className="mb-0" icon={<FileText size={12} />}>Education</SectionHeading>
+            {addEntryButton('education')}
+          </div>
           <div className="space-y-1.5">
-            {p.education.map((e) => (
-              <div key={e.id} className="flex items-center justify-between gap-2 text-xs">
-                <span>{e.qualificationLevel}{e.major ? ` — ${e.major}` : ''} {e.attested && <span className="text-success">(attested)</span>}</span>
-                <FileChip label="View" url={e.fileUrl} />
-              </div>
-            ))}
+            {p.education.map((e) => {
+              const label = `${e.qualificationLevel ?? ''}${e.major ? ` — ${e.major}` : ''}`;
+              return (
+                <div key={e.id} className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span>{label} {e.attested && <span className="text-success">(attested)</span>}</span>
+                    <span className="flex items-center gap-1">
+                      <FileChip label="View" url={e.fileUrl} />
+                      {entryActions('education', e.id, label, {
+                        qualificationLevel: e.qualificationLevel ?? '', major: e.major ?? '', attested: e.attested,
+                        translatedFileUrl: e.translatedFileUrl ?? null,
+                      })}
+                    </span>
+                  </div>
+                  {e.translatedFileUrl && (
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span>{label} — Arabic translation</span>
+                      <span className="flex items-center gap-1">
+                        <FileChip label="View" url={e.translatedFileUrl} />
+                        {isEditing && (
+                          <>
+                            <Button size="sm" variant="ghost" className="h-7 w-7 p-0" title="Edit" disabled={busyKey === `education-${e.id}`}
+                              onClick={() => setEntryDialog({ type: 'education', entry: { id: e.id, initial: {
+                                qualificationLevel: e.qualificationLevel ?? '', major: e.major ?? '', attested: e.attested,
+                                translatedFileUrl: e.translatedFileUrl ?? null,
+                              } } })}>
+                              <Pencil size={13} />
+                            </Button>
+                            <Button size="sm" variant="ghost" className="h-7 w-7 p-0" title="Remove Arabic translation" disabled={busyKey === `education-${e.id}`}
+                              onClick={() => setEntryToDelete({
+                                type: 'education', id: e.id, label: `${label} — Arabic translation`,
+                                translationOnly: { qualificationLevel: e.qualificationLevel ?? '', major: e.major ?? '', attested: !!e.attested },
+                              })}>
+                              <Trash2 size={13} className="text-destructive" />
+                            </Button>
+                          </>
+                        )}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
 
-      {p.experience.length > 0 && (
+      {(p.experience.length > 0 || isEditing) && (
         <div className="rounded-lg border border-border p-3.5">
-          <SectionHeading icon={<Briefcase size={12} />}>Experience</SectionHeading>
+          <div className="flex items-center gap-3 mb-2">
+            <SectionHeading className="mb-0" icon={<Briefcase size={12} />}>Experience</SectionHeading>
+            {addEntryButton('experience')}
+          </div>
           <div className="space-y-1.5">
-            {p.experience.map((e) => (
-              <div key={e.id} className="flex items-center justify-between gap-2 text-xs">
-                <span>{e.jobTitle} · {e.companyName} · {e.country}</span>
-                <FileChip label="View" url={e.fileUrl} />
-              </div>
-            ))}
+            {p.experience.map((e) => {
+              const label = `${e.jobTitle} · ${e.companyName} · ${e.country}`;
+              return (
+                <div key={e.id} className="flex items-center justify-between gap-2 text-xs">
+                  <span>{label}</span>
+                  <span className="flex items-center gap-1">
+                    <FileChip label="View" url={e.fileUrl} />
+                    {entryActions('experience', e.id, label, {
+                      companyName: e.companyName ?? '', country: e.country ?? '', jobTitle: e.jobTitle ?? '',
+                    })}
+                  </span>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
 
-      {p.certificates.length > 0 && (
+      {(p.certificates.length > 0 || isEditing) && (
         <div className="rounded-lg border border-border p-3.5">
-          <SectionHeading icon={<FileText size={12} />}>Certificates</SectionHeading>
+          <div className="flex items-center gap-3 mb-2">
+            <SectionHeading className="mb-0" icon={<FileText size={12} />}>Certificates</SectionHeading>
+            {addEntryButton('certificates')}
+          </div>
           <div className="space-y-1.5">
-            {p.certificates.map((c) => (
-              <div key={c.id} className="flex items-center justify-between gap-2 text-xs">
-                <span>{c.title ?? 'Certificate'}</span>
-                <FileChip label="View" url={c.fileUrl} />
-              </div>
-            ))}
+            {p.certificates.map((c) => {
+              const label = c.title ?? 'Certificate';
+              return (
+                <div key={c.id} className="flex items-center justify-between gap-2 text-xs">
+                  <span>{label}</span>
+                  <span className="flex items-center gap-1">
+                    <FileChip label="View" url={c.fileUrl} />
+                    {entryActions('certificates', c.id, label, { title: c.title ?? '' })}
+                  </span>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
@@ -1469,6 +1911,33 @@ function CandidateProfileTab({ submissionId }: { submissionId: number | null }) 
             : 'None declared'}
         </p>
       </div>
+
+      {entryDialog && (
+        <EntryEditDialog
+          type={entryDialog.type}
+          initial={entryDialog.entry?.initial}
+          open
+          onOpenChange={(o) => { if (!o) setEntryDialog(null); }}
+          onSave={saveEntry}
+        />
+      )}
+
+      <AlertDialog open={entryToDelete !== null} onOpenChange={(o) => { if (!o) setEntryToDelete(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{entryToDelete?.translationOnly ? 'Remove the Arabic translation?' : 'Delete this entry?'}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {entryToDelete?.translationOnly
+                ? `"${entryToDelete.label}" will be removed. The qualification and its original file stay.`
+                : `"${entryToDelete?.label}" and its file will be deleted.`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmDeleteEntry}>{entryToDelete?.translationOnly ? 'Remove' : 'Delete'}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
@@ -1684,6 +2153,8 @@ function StartingDateTab({ detail }: { detail: HiringRequestDetail }) {
             <p className="text-xs font-semibold text-foreground uppercase tracking-wide">Candidate Documents</p>
             <PaymentMethodToggle value={paymentMethod} onChange={setPaymentMethod} />
           </div>
+
+          <ResidencyDocsNotice submission={submission} compact />
 
           <div className="space-y-2">
             <p className="text-xs font-semibold text-foreground uppercase tracking-wide">Residency / Sponsorship</p>

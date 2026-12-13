@@ -314,7 +314,7 @@ export function EmployeeRecordsPage({ contractType }: Props) {
                       {emp.joinDate ? formatDate(emp.joinDate) : '—'}
                     </TableCell>
                   )}
-                  <TableCell className="py-3 tabular-nums">{emp.qid}</TableCell>
+                  <TableCell className="py-3 tabular-nums">{emp.qid ?? '—'}</TableCell>
                   {isPermanent && <TableCell className="py-3">{emp.nationality}</TableCell>}
                   <TableCell className="py-3">
                     <StatusPill tone={EMPLOYEE_STATUS_TONE[emp.status] ?? 'muted'}>{emp.status}</StatusPill>

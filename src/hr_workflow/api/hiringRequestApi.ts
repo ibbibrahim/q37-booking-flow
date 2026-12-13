@@ -32,6 +32,16 @@ export const hiringRequestApi = {
     return data;
   },
 
+  // HRAdmin — edits the request basics; departmentId only changes while
+  // the status is Requested/LinkGenerated/ProfileSubmitted (else 400).
+  updateBasics: async (
+    id: number,
+    dto: { candidateName: string; candidateEmail: string | null; positionTitle: string; departmentId: number }
+  ): Promise<HiringRequestDetail> => {
+    const { data } = await apiClient.put(`${API_BASE}/${id}/basics`, dto);
+    return data;
+  },
+
   generateLink: async (id: number): Promise<HiringRequestDetail> => {
     const { data } = await apiClient.post(`${API_BASE}/${id}/generate-link`);
     return data;

@@ -27,7 +27,10 @@ import type {
   HrDepartmentCoordinator,
   CreateHrDepartmentCoordinatorDto,
   HrEligibleUser,
+  HrEmployeeDocumentSlot,
+  DocumentBundleItem,
 } from '../types/hrApi';
+import type { ProfileEntryType, ProfileEntryPayload } from '../types/freelanceProfile';
 
 const API_BASE = '/api/hr';
 
@@ -110,6 +113,64 @@ export const hrApi = {
 
   deleteContractAttachment: async (id: number, attachmentId: number): Promise<void> => {
     await apiClient.delete(`${API_BASE}/employees/${id}/contracts/${attachmentId}`);
+  },
+
+  // HRAdmin document edits on the employee record (multipart -> Blob Storage).
+  replaceEmployeeDocument: async (id: number, slot: HrEmployeeDocumentSlot, file: File): Promise<HrEmployee> => {
+    const formData = new FormData();
+    formData.append('file', file);
+    const { data } = await apiClient.post(`${API_BASE}/employees/${id}/documents/${slot}`, formData, {
+      headers: { 'Content-Type': undefined },
+    });
+    return data;
+  },
+
+  removeEmployeeDocument: async (id: number, slot: HrEmployeeDocumentSlot): Promise<HrEmployee> => {
+    const { data } = await apiClient.delete(`${API_BASE}/employees/${id}/documents/${slot}`);
+    return data;
+  },
+
+  addEmployeeEntry: async (id: number, type: ProfileEntryType, payload: ProfileEntryPayload, file?: File | null, translatedFile?: File | null): Promise<HrEmployee> => {
+    const formData = new FormData();
+    formData.append('payload', JSON.stringify(payload));
+    if (file) formData.append('file', file);
+    if (translatedFile) formData.append('translatedFile', translatedFile);
+    const { data } = await apiClient.post(`${API_BASE}/employees/${id}/entries/${type}`, formData, {
+      headers: { 'Content-Type': undefined },
+    });
+    return data;
+  },
+
+  updateEmployeeEntry: async (id: number, type: ProfileEntryType, entryId: number, payload: ProfileEntryPayload, file?: File | null, translatedFile?: File | null): Promise<HrEmployee> => {
+    const formData = new FormData();
+    formData.append('payload', JSON.stringify(payload));
+    if (file) formData.append('file', file);
+    if (translatedFile) formData.append('translatedFile', translatedFile);
+    const { data } = await apiClient.put(`${API_BASE}/employees/${id}/entries/${type}/${entryId}`, formData, {
+      headers: { 'Content-Type': undefined },
+    });
+    return data;
+  },
+
+  deleteEmployeeEntry: async (id: number, type: ProfileEntryType, entryId: number): Promise<HrEmployee> => {
+    const { data } = await apiClient.delete(`${API_BASE}/employees/${id}/entries/${type}/${entryId}`);
+    return data;
+  },
+
+  // "Download all" — ordered list of the documents that exist, then each
+  // file's raw bytes proxied through our API (never a client-supplied URL).
+  getDocumentBundle: async (id: number): Promise<DocumentBundleItem[]> => {
+    const { data } = await apiClient.get(`${API_BASE}/employees/${id}/documents/bundle`);
+    return data;
+  },
+
+  getDocumentFile: async (id: number, key: string): Promise<{ bytes: ArrayBuffer; contentType: string }> => {
+    const response = await apiClient.get(`${API_BASE}/employees/${id}/documents/file`, {
+      params: { key },
+      responseType: 'arraybuffer',
+    });
+    const contentType = String(response.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+    return { bytes: response.data, contentType };
   },
 
   // OCR scan of a single QID photo (front and back stacked in one image, matching the
