@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
 import { format } from 'date-fns';
 import type { VizrtCleanupItem } from '../types/creative';
+import { toVizrtTitle } from './vizrtTitle';
 
 function triggerBlobDownload(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -40,7 +41,7 @@ export async function exportVizrtCleanupList(items: VizrtCleanupItem[]): Promise
 
   for (const item of items) {
     sheet.addRow([
-      item.imageName,
+      toVizrtTitle(item.imageName),
       item.requestId,
       item.requestTitle,
       item.requestType,

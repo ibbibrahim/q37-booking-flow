@@ -48,6 +48,7 @@ import { CreativeRequestLoadError } from './CreativeRequestLoadError';
 import { CREATIVE_STATUS_LABEL } from '../utils/creativeList';
 import { getRequestLoadErrorMessage, shouldRetryRequestLoad } from '../utils/requestLoad';
 import { isSafeFileUrl, isSafeHttpUrl, isUncPath, toSharedNetworkPath } from '../utils/safeUrl';
+import { toVizrtTitle } from '../utils/vizrtTitle';
 import {
   CREATIVE_REQUEST_STATUS,
   CREATIVE_REQUEST_TYPE,
@@ -607,7 +608,7 @@ export function CreativeRequestDetailPage() {
                   </Button>
                 </div>
                 <p className="text-sm text-muted-foreground">
-                  One name per image produced for this request — search for each by its name in Vizrt.
+                  One name per image produced for this request. Rename the file to this exact name (with spaces) before ingesting — it's what producers search for in Vizrt.
                 </p>
                 <p className="text-sm text-muted-foreground">
                   {imageValidityMonths === null
@@ -644,14 +645,14 @@ export function CreativeRequestDetailPage() {
                         key={n.id}
                         className="flex items-center justify-between gap-2 rounded-md border border-border bg-muted/30 px-3 py-2"
                       >
-                        <span className="font-mono text-sm font-semibold text-card-foreground break-all">{n.code}</span>
+                        <span className="font-mono text-sm font-semibold text-card-foreground break-all">{toVizrtTitle(n.code)}</span>
                         <div className="flex shrink-0 items-center gap-1">
                           <Button
                             type="button"
                             variant="ghost"
                             size="icon"
                             className="h-7 w-7 shrink-0"
-                            onClick={() => copyToClipboard(n.code)}
+                            onClick={() => copyToClipboard(toVizrtTitle(n.code))}
                           >
                             <Copy className="h-3.5 w-3.5" />
                           </Button>
@@ -936,7 +937,7 @@ export function CreativeRequestDetailPage() {
       <AlertDialog open={nameToRemove != null} onOpenChange={(open) => !open && !actionBusy && setNameToRemove(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Remove {nameToRemove?.code}?</AlertDialogTitle>
+            <AlertDialogTitle>Remove {nameToRemove ? toVizrtTitle(nameToRemove.code) : ''}?</AlertDialogTitle>
             <AlertDialogDescription>
               Only do this if the image wasn't uploaded to Vizrt under this name.
             </AlertDialogDescription>
