@@ -1,5 +1,6 @@
 import type { ContractType, EmployeeStatus, LeaveRequestStatus } from '../types/hr';
-import type { HrContractStatus, HrEmployeeStatus } from '../types/hrApi';
+import type { HrContractStatus, HrEmployeeStatus, HrConductRecordType, HrDisciplinaryLevel } from '../types/hrApi';
+import type { HrTranslationKey } from '../i18n/translations';
 
 /** Seeded PRNG (mulberry32) so demo data is stable across reloads within a session. */
 export function createSeededRandom(seed: number) {
@@ -100,3 +101,34 @@ export const CONTRACT_STATUS_BADGE_CLASS: Record<HrContractStatus, string> = {
   Completed: 'border-transparent bg-success/15 text-success',
   Returned: 'border-transparent bg-destructive/15 text-destructive',
 };
+
+export const CONDUCT_TYPE_LABEL_KEY: Record<HrConductRecordType, HrTranslationKey> = {
+  Commendation: 'conductTypeCommendation',
+  Disciplinary: 'conductTypeDisciplinary',
+};
+
+export const CONDUCT_LEVEL_LABEL_KEY: Record<HrDisciplinaryLevel, HrTranslationKey> = {
+  VerbalWarning: 'conductLevelVerbalWarning',
+  WrittenWarning: 'conductLevelWrittenWarning',
+  FinalWarning: 'conductLevelFinalWarning',
+  Deduction: 'conductLevelDeduction',
+  Suspension: 'conductLevelSuspension',
+};
+
+export const CONDUCT_TYPE_BADGE_CLASS: Record<HrConductRecordType, string> = {
+  Commendation: 'border-transparent bg-success/15 text-success',
+  Disciplinary: 'border-transparent bg-destructive/15 text-destructive',
+};
+
+export function conductLevelBadgeClass(level: HrDisciplinaryLevel): string {
+  switch (level) {
+    case 'VerbalWarning':
+      return 'border-transparent bg-muted text-muted-foreground';
+    case 'WrittenWarning':
+      return 'border-transparent bg-warning/15 text-warning';
+    case 'FinalWarning':
+    case 'Deduction':
+    case 'Suspension':
+      return 'border-transparent bg-destructive/15 text-destructive';
+  }
+}

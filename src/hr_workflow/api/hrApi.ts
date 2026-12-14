@@ -12,6 +12,8 @@ import type {
   ConvertToPermanentDto,
   HrQidScanResult,
   HrContract,
+  HrEmployeeConductRecord,
+  SaveConductRecordPayload,
   HrContractBatch,
   HrContractBatchKind,
   HrContractBatchDetail,
@@ -171,6 +173,45 @@ export const hrApi = {
     });
     const contentType = String(response.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
     return { bytes: response.data, contentType };
+  },
+
+  // HR-only conduct & recognition records. The file is proxied through the API
+  // (the stored URL is never exposed to the browser).
+  getConductRecords: async (id: number): Promise<HrEmployeeConductRecord[]> => {
+    const { data } = await apiClient.get(`${API_BASE}/employees/${id}/conduct-records`);
+    return data;
+  },
+
+  getConductRecordFile: async (id: number, recordId: number): Promise<{ bytes: ArrayBuffer; contentType: string }> => {
+    const response = await apiClient.get(`${API_BASE}/employees/${id}/conduct-records/${recordId}/file`, {
+      responseType: 'arraybuffer',
+    });
+    const contentType = String(response.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+    return { bytes: response.data, contentType };
+  },
+
+  addConductRecord: async (id: number, payload: SaveConductRecordPayload, file: File): Promise<HrEmployeeConductRecord> => {
+    const formData = new FormData();
+    formData.append('payload', JSON.stringify(payload));
+    formData.append('file', file);
+    const { data } = await apiClient.post(`${API_BASE}/employees/${id}/conduct-records`, formData, {
+      headers: { 'Content-Type': undefined },
+    });
+    return data;
+  },
+
+  updateConductRecord: async (id: number, recordId: number, payload: SaveConductRecordPayload, file?: File | null): Promise<HrEmployeeConductRecord> => {
+    const formData = new FormData();
+    formData.append('payload', JSON.stringify(payload));
+    if (file) formData.append('file', file);
+    const { data } = await apiClient.put(`${API_BASE}/employees/${id}/conduct-records/${recordId}`, formData, {
+      headers: { 'Content-Type': undefined },
+    });
+    return data;
+  },
+
+  deleteConductRecord: async (id: number, recordId: number): Promise<void> => {
+    await apiClient.delete(`${API_BASE}/employees/${id}/conduct-records/${recordId}`);
   },
 
   // OCR scan of a single QID photo (front and back stacked in one image, matching the

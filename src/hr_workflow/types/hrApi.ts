@@ -507,3 +507,38 @@ export interface ConvertToPermanentDto {
   educationLevel?: string | null;
   fieldOfStudy?: string | null;
 }
+
+// HR-only conduct & recognition records. The file URL is never sent to the
+// browser — the file is fetched through an HRAdmin-only proxy endpoint.
+export type HrConductRecordType = 'Commendation' | 'Disciplinary';
+
+export type HrDisciplinaryLevel = 'VerbalWarning' | 'WrittenWarning' | 'FinalWarning' | 'Deduction' | 'Suspension';
+
+export const HR_CONDUCT_RECORD_TYPES: HrConductRecordType[] = ['Commendation', 'Disciplinary'];
+
+export const HR_DISCIPLINARY_LEVELS: HrDisciplinaryLevel[] = [
+  'VerbalWarning', 'WrittenWarning', 'FinalWarning', 'Deduction', 'Suspension',
+];
+
+export interface HrEmployeeConductRecord {
+  id: number;
+  recordType: HrConductRecordType;
+  level: HrDisciplinaryLevel | null;
+  recordDate: string;
+  title: string;
+  notes: string | null;
+  fileName: string;
+  contentType: string | null;
+  fileSizeBytes: number | null;
+  createdBy: number | null;
+  createdByName: string | null;
+  createdAt: string;
+}
+
+export interface SaveConductRecordPayload {
+  recordType: HrConductRecordType;
+  level: HrDisciplinaryLevel | null;
+  recordDate: string;
+  title: string;
+  notes: string | null;
+}

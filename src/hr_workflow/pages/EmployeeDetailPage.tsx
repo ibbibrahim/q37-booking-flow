@@ -23,6 +23,7 @@ import { EmployeeAvatar } from '../components/EmployeeAvatar';
 import { EditableFileRow } from '../components/documents/EditableFileRow';
 import { EntryEditDialog } from '../components/documents/EntryEditDialog';
 import { DownloadAllDocumentsDialog } from '../components/DownloadAllDocumentsDialog';
+import { ConductRecordsTab } from '../components/ConductRecordsTab';
 import { hrApi } from '../api/hrApi';
 import type { HrContractStatus, HrEmployeeContractDocument, HrEmployeeDocumentSlot } from '../types/hrApi';
 import { RESIDENCY_TYPES, type ProfileEntryPayload, type ProfileEntryType, type ResidencyType } from '../types/freelanceProfile';
@@ -73,6 +74,13 @@ export function EmployeeDetailPage() {
     queryKey: ['hr-employee', employeeId],
     queryFn: () => hrApi.getEmployee(employeeId),
     enabled: Number.isFinite(employeeId),
+  });
+
+  // HR-only: other roles never call the conduct-records endpoint.
+  const { data: conductRecords } = useQuery({
+    queryKey: ['hr-employee-conduct', employeeId],
+    queryFn: () => hrApi.getConductRecords(employeeId),
+    enabled: isHRAdmin && Number.isFinite(employeeId),
   });
 
   const refetch = () => queryClient.invalidateQueries({ queryKey: ['hr-employee', employeeId] });
@@ -283,6 +291,16 @@ export function EmployeeDetailPage() {
               </Badge>
             )}
           </TabsTrigger>
+          {isHRAdmin && (
+            <TabsTrigger value="conduct" className="gap-1.5">
+              <Award size={14} /> {t('conductRecognition')}
+              {conductRecords && conductRecords.length > 0 && (
+                <Badge variant="secondary" className="ml-1 h-5 px-1.5 text-[11px]">
+                  {conductRecords.length}
+                </Badge>
+              )}
+            </TabsTrigger>
+          )}
         </TabsList>
 
         <TabsContent value="profile" className="space-y-6 mt-4">
@@ -619,6 +637,12 @@ export function EmployeeDetailPage() {
         <TabsContent value="history" className="mt-4">
           <EmployeeHistoryTimeline events={employee.historyEvents} />
         </TabsContent>
+
+        {isHRAdmin && (
+          <TabsContent value="conduct" className="mt-4">
+            <ConductRecordsTab employeeId={employeeId} />
+          </TabsContent>
+        )}
       </Tabs>
 
       <DownloadAllDocumentsDialog
