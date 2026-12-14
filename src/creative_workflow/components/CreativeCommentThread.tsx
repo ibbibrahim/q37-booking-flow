@@ -39,10 +39,15 @@ function formatRelativeTime(iso: string): string {
   return `${days}d ago`;
 }
 
+// Who made a status transition — shown bold at the start of its timeline line.
+function transitionActor(t: CreativeRequestTransition): string {
+  return t.changedByName || 'System';
+}
+
 // Plain-English version of a status transition, spoken as a system line in the thread
 // instead of a separate audit-log card.
 function transitionText(t: CreativeRequestTransition): string {
-  const who = t.changedByName || 'System';
+  const who = transitionActor(t);
   if (!t.fromStatus) return `${who} submitted this request`;
   // The backend writes claim, release, edit and delivery-fix events as same-status transitions
   // (FromStatus === ToStatus) — there's no real status change — and tells them apart only by the
@@ -221,14 +226,23 @@ export function CreativeCommentThread({
           ) : (
             items.map((item) => {
               if (item.kind === 'transition') {
+                const who = transitionActor(item.transition);
+                const action = transitionText(item.transition).slice(who.length);
                 return (
-                  <div key={`t-${item.transition.id}`} className="flex justify-center py-0.5">
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-muted/60 px-3 py-1 text-[11px] font-medium text-muted-foreground shadow-sm">
-                      <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', transitionDotColor(item.transition))} />
-                      {transitionText(item.transition)}
-                      <span className="text-muted-foreground/40">·</span>
-                      {formatRelativeTime(item.at)}
+                  <div key={`t-${item.transition.id}`} className="flex items-center gap-3 py-1.5">
+                    <span className="h-px flex-1 bg-gradient-to-r from-transparent to-border" />
+                    <span className="inline-flex max-w-[85%] items-center gap-2 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs shadow-sm">
+                      <span
+                        className={cn('h-2 w-2 shrink-0 rounded-full ring-2 ring-background', transitionDotColor(item.transition))}
+                      />
+                      <span className="text-muted-foreground">
+                        <span className="font-semibold text-foreground">{who}</span>
+                        {action}
+                      </span>
+                      <span className="text-muted-foreground/50">·</span>
+                      <span className="shrink-0 tabular-nums text-muted-foreground/80">{formatRelativeTime(item.at)}</span>
                     </span>
+                    <span className="h-px flex-1 bg-gradient-to-l from-transparent to-border" />
                   </div>
                 );
               }
