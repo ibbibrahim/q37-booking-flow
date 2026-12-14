@@ -1694,9 +1694,11 @@ function CandidateProfileTab({ submissionId, requestId, status, convertedEmploye
       {(canEdit || (status === 'Converted' && convertedEmployeeId)) && (
         <div className="flex flex-wrap items-center justify-end gap-2">
           {status === 'Converted' && convertedEmployeeId && (
-            <Link to={`/hr/employees/freelance/${convertedEmployeeId}`} className="text-xs text-primary underline">
-              Edit on employee record →
-            </Link>
+            <Button asChild size="sm" variant="outline" className="gap-1.5">
+              <Link to={`/hr/employees/freelance/${convertedEmployeeId}`}>
+                <UserCheck size={14} /> Open employee record <ChevronRight size={14} />
+              </Link>
+            </Button>
           )}
           {canEdit && (isEditing ? (
             <>

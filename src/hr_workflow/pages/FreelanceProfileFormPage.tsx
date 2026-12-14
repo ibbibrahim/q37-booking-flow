@@ -518,8 +518,6 @@ function FreelanceProfileFormContent() {
             Complete each section fully before moving to the next — every field is required, unless marked optional.
             {submittedCount > 0 && <span className="ml-1 font-medium text-foreground">{submittedCount} submitted this session.</span>}
           </p>
-          <p className="text-sm font-medium text-foreground mt-1">Each file must be 15 MB or smaller (JPG, PNG, WEBP or PDF). If a file is larger, please compress it before uploading.</p>
-          <p dir="rtl" lang="ar" className="text-sm text-muted-foreground text-right">يجب ألا يتجاوز حجم كل ملف 15 ميجابايت. إذا كان الملف أكبر، يرجى ضغطه قبل رفعه.</p>
         </div>
 
         <div className="bg-card rounded-lg border border-border p-6">

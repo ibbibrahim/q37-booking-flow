@@ -1,4 +1,33 @@
-import { PDFDocument, rgb, type PDFFont, type PDFForm, type PDFPage, type PDFImage } from 'pdf-lib';
+import {
+  PDFDocument,
+  PDFName,
+  PDFRef,
+  PDFStream,
+  PDFTextField,
+  TextRenderingMode,
+  rgb,
+  adjustDimsForRotation,
+  beginMarkedContent,
+  beginText,
+  endMarkedContent,
+  endText,
+  moveText,
+  popGraphicsState,
+  pushGraphicsState,
+  reduceRotation,
+  rotateInPlace,
+  setFillingRgbColor,
+  setFontAndSize,
+  setLineWidth,
+  setStrokingRgbColor,
+  setTextRenderingMode,
+  showText,
+  type AppearanceProviderFor,
+  type PDFFont,
+  type PDFForm,
+  type PDFPage,
+  type PDFImage,
+} from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import contractTemplateUrl from '../../assets/contract-template.pdf';
 import notoSansArabicUrl from '../../assets/NotoSansArabic.ttf';
@@ -17,10 +46,7 @@ import { nationalityAr } from '../data/nameData';
 // content). The Arabic name's continuation field ("fill_4#1_…") and the PO
 // Box fields remain intentionally unused.
 
-// Matches the surrounding printed body text — small enough to sit clear of
-// the underline instead of the field's default "auto" size, which stretches
-// to fill the whole field height and crams the text against the line.
-const FIELD_FONT_SIZE = 9;
+// Smallest size a long value is shrunk to (see fitFontSize below).
 const FIELD_MIN_FONT_SIZE = 6;
 
 function formatDateEn(iso: string): string {
@@ -63,27 +89,135 @@ function stripDepartmentSuffixAr(name: string | null | undefined): string | null
   return stripped || name;
 }
 
-/** Sets a text field's value, shrinking the font size (down to a floor)
- * until the text actually fits the field's real width — a fixed size looks
- * right for short values but pdf-lib doesn't clip long ones, so they render
- * straight past the box's right edge into whatever sits next to it on the
- * page (e.g. a long name bleeding into the Arabic column next to it). */
-function setFieldFitted(form: PDFForm, font: PDFFont, name: string, value: string | null | undefined) {
-  if (!value) return;
-  try {
-    const field = form.getTextField(name);
+// Largest size a value is drawn at before shrinking to fit its field.
+const FIELD_MAX_FONT_SIZE = 10;
+const FIELD_PADDING = 2;
+// Fields narrower than this (month counts) are centred instead of aligned.
+const NARROW_FIELD_WIDTH = 40;
+const ARABIC_RE = /[\u0600-\u06FF]/;
 
-    let size = FIELD_FONT_SIZE;
+/** Largest font size (from FIELD_MAX_FONT_SIZE down to a floor) at which the
+ * text fits the field width minus a small inner padding. */
+function fitFontSize(font: PDFFont, text: string, width: number): number {
+  let size = FIELD_MAX_FONT_SIZE;
+  const maxWidth = Math.max(width - 4, 0);
+  while (size > FIELD_MIN_FONT_SIZE && font.widthOfTextAtSize(text, size) > maxWidth) {
+    size -= 0.5;
+  }
+  return size;
+}
+
+/** Appearance for single-line contract fields. pdf-lib's default centres the
+ * text using the font's full line height (Noto Sans Arabic is ~2 em tall),
+ * which pushes the baseline below the template's 11-17pt boxes and clips it.
+ * This centres on cap height with no clip rectangle, aligns Arabic right and
+ * everything else left, and fakes bold with a fill+stroke render mode. */
+const contractTextAppearanceProvider: AppearanceProviderFor<PDFTextField> = (field, widget, font) => {
+  const text = field.getText() ?? '';
+  const rotation = reduceRotation(widget.getAppearanceCharacteristics()?.getRotation());
+  const { width, height } = adjustDimsForRotation(widget.getRectangle(), rotation);
+  const rotate = rotateInPlace({ ...widget.getRectangle(), rotation });
+
+  const size = fitFontSize(font, text, width);
+  const textWidth = font.widthOfTextAtSize(text, size);
+  const baseline = Math.max(2, (height - 0.72 * size) / 2);
+
+  let x = FIELD_PADDING;
+  if (width < NARROW_FIELD_WIDTH) x = (width - textWidth) / 2;
+  else if (ARABIC_RE.test(text)) x = width - FIELD_PADDING - textWidth;
+
+  return [
+    ...rotate,
+    beginMarkedContent('Tx'),
+    pushGraphicsState(),
+    beginText(),
+    setFontAndSize(font.name, size),
+    setTextRenderingMode(TextRenderingMode.FillAndOutline),
+    setLineWidth(size * 0.035),
+    setFillingRgbColor(0, 0, 0),
+    setStrokingRgbColor(0, 0, 0),
+    moveText(x, baseline),
+    showText(font.encodeText(text)),
+    endText(),
+    popGraphicsState(),
+    endMarkedContent(),
+  ];
+};
+
+/** Redraws every filled single-line text field with the contract provider
+ * (also fixing contracts saved with the old appearance), then lets pdf-lib's
+ * default handle whatever else is dirty (multiline / combed fields). */
+function refreshFieldAppearances(form: PDFForm, font: PDFFont) {
+  for (const field of form.getFields()) {
+    if (!(field instanceof PDFTextField)) continue;
+    if (field.isMultiline() || field.isCombed()) continue;
+    const text = field.getText();
+    if (!text) continue;
     const rect = field.acroField.getWidgets()[0]?.getRectangle();
-    if (rect) {
-      const maxWidth = Math.max(rect.width - 4, 0); // small inner padding
-      while (size > FIELD_MIN_FONT_SIZE && font.widthOfTextAtSize(value, size) > maxWidth) {
-        size -= 0.5;
+    if (rect) field.setFontSize(fitFontSize(font, text, rect.width));
+    field.updateAppearances(font, contractTextAppearanceProvider);
+  }
+  form.updateFieldAppearances(font);
+}
+
+/** Flattens the form into page content once it's final (signed), so values
+ * print as shown, viewers draw no highlight boxes and nobody can retype them. */
+function flattenForm(form: PDFForm, font: PDFFont) {
+  if (form.getFields().length === 0) return;
+  refreshFieldAppearances(form, font);
+  // Empty fields can still carry stale template appearance streams (page
+  // 12's Arabic tasks field holds leftover, malformed text with no value
+  // behind it — flattened as-is it renders as giant glyphs). Redraw every
+  // empty text field as blank before it becomes permanent page content.
+  for (const field of form.getFields()) {
+    if (field instanceof PDFTextField && !field.getText()) field.updateAppearances(font);
+  }
+  ensureAppearanceStreamsAreForms(form);
+  form.flatten({ updateFieldAppearances: false });
+  pruneDanglingAnnots(form.doc);
+}
+
+// The template's page-12 Arabic "Contracted services and tasks" field ships
+// with a pre-filled appearance stream that has no /Subtype. As a widget
+// appearance viewers tolerate that, but once flatten turns it into a page
+// XObject a strict reader (e.g. PDFium in Chrome/Edge) may skip it and the
+// printed Arabic text would vanish — so mark any such stream as a Form.
+function ensureAppearanceStreamsAreForms(form: PDFForm) {
+  const { context } = form.doc;
+  for (const field of form.getFields()) {
+    for (const widget of field.acroField.getWidgets()) {
+      const normal = widget.getNormalAppearance();
+      const stream = normal instanceof PDFRef ? context.lookup(normal) : undefined;
+      if (stream instanceof PDFStream && !stream.dict.has(PDFName.of('Subtype'))) {
+        stream.dict.set(PDFName.of('Type'), PDFName.of('XObject'));
+        stream.dict.set(PDFName.of('Subtype'), PDFName.of('Form'));
       }
     }
+  }
+}
 
-    field.setFontSize(size);
-    field.setText(value);
+// pdf-lib's flatten deletes each widget object but leaves some of their
+// references behind in the pages' /Annots arrays (confirmed on this
+// template: every page with fields kept refs to deleted objects). Viewers
+// mostly tolerate that, but it's a malformed PDF — drop any ref that no
+// longer resolves.
+function pruneDanglingAnnots(doc: PDFDocument) {
+  for (const page of doc.getPages()) {
+    const annots = page.node.Annots();
+    if (!annots) continue;
+    for (let i = annots.size() - 1; i >= 0; i--) {
+      const entry = annots.get(i);
+      if (entry instanceof PDFRef && !doc.context.lookup(entry)) annots.remove(i);
+    }
+  }
+}
+
+/** Sets a text field's value; the font size is fitted to the field width when
+ * its appearance is generated (see refreshFieldAppearances). */
+function setFieldFitted(form: PDFForm, _font: PDFFont, name: string, value: string | null | undefined) {
+  if (!value) return;
+  try {
+    form.getTextField(name).setText(value);
   } catch {
     // Field missing or not a text field — skip rather than throw, so one
     // bad name doesn't break the whole fill.
@@ -131,24 +265,31 @@ const VALUE_OF_SERVICES_FIELD_NAMES = {
   monthlyAr: 'fill_6_333',
 } as const;
 
-// The end date is inclusive (1 Jan – 30 Jun is 6 months, 1 Nov – 31 Dec is 2),
-// so count whole months up to the day after it; a trailing part-month rounds
-// up to a full month (product decision). Floors at 1 so a same-month range
-// never shows a literal zero on a legal document. Dates are parsed as UTC so
-// the 'YYYY-MM-DD' inputs don't drift with the local timezone.
-function monthsBetween(startIso: string, endIso: string): number {
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+// Start date shifted by k calendar months, clamped to the target month's last
+// day (31 Jan + 1 month = 28/29 Feb, never 2/3 Mar).
+function addMonthsClamped(start: Date, k: number): Date {
+  const y = start.getUTCFullYear();
+  const m = start.getUTCMonth() + k;
+  const lastDay = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m, Math.min(start.getUTCDate(), lastDay)));
+}
+
+// The end date is inclusive (1 Jan – 30 Jun is 6 months, 1 Nov – 31 Dec is 2,
+// 1 Dec – 10 Jan is 1 month + 10 days), so count whole monthly anniversaries
+// of the start up to the day after it; whatever is left over is days. Dates
+// are parsed as UTC so the 'YYYY-MM-DD' inputs don't drift with the local
+// timezone.
+function contractTerm(startIso: string, endIso: string): { months: number; days: number } {
   const start = new Date(startIso);
   const endExclusive = new Date(endIso);
   endExclusive.setUTCDate(endExclusive.getUTCDate() + 1);
 
-  const sD = start.getUTCDate();
-  const eD = endExclusive.getUTCDate();
-  let months =
-    (endExclusive.getUTCFullYear() - start.getUTCFullYear()) * 12 +
-    (endExclusive.getUTCMonth() - start.getUTCMonth()) -
-    (eD < sD ? 1 : 0);
-  if (eD !== sD) months += 1;
-  return Math.max(months, 1);
+  let months = 0;
+  while (addMonthsClamped(start, months + 1).getTime() <= endExclusive.getTime()) months++;
+  const days = Math.round((endExclusive.getTime() - addMonthsClamped(start, months).getTime()) / MS_PER_DAY);
+  return { months, days: Math.max(days, 0) };
 }
 
 const EN_ONES = [
@@ -228,6 +369,34 @@ function numberToWordsAr(n: number): string {
   return parts.join(' و');
 }
 
+const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** "One month and ten days" / "Twenty days" — only used when the term has a
+ * part month; whole-month terms keep the plain spelled-out count. */
+function termWordsEn(months: number, days: number): string {
+  const unit = (n: number, one: string, many: string) => `${numberToWordsEn(n)} ${n === 1 ? one : many}`;
+  const parts: string[] = [];
+  if (months) parts.push(unit(months, 'month', 'months'));
+  if (days) parts.push(unit(days, 'day', 'days'));
+  return capitalize(parts.join(' and '));
+}
+
+// Arabic counted noun: 1 = singular + واحد, 2 = dual, 3–10 = number + plural,
+// 11+ = number + singular accusative.
+function countedAr(n: number, singular: string, dual: string, plural: string, accusative: string): string {
+  if (n === 1) return `${singular} واحد`;
+  if (n === 2) return dual;
+  return `${numberToWordsAr(n)} ${n % 100 >= 3 && n % 100 <= 10 ? plural : accusative}`;
+}
+
+/** Arabic counterpart of termWordsEn, e.g. "شهر واحد وعشرة أيام". */
+function termWordsAr(months: number, days: number): string {
+  const parts: string[] = [];
+  if (months) parts.push(countedAr(months, 'شهر', 'شهران', 'أشهر', 'شهراً'));
+  if (days) parts.push(countedAr(days, 'يوم', 'يومان', 'أيام', 'يوماً'));
+  return parts.join(' و');
+}
+
 /** Keeps the contract's validity-period and value-of-services fields (page
  * 3) in sync with the Start/End Date and the employee's monthly rate
  * captured when the contract was created — same "inject into the live
@@ -241,8 +410,11 @@ export function withContractDateFields(
 ): Record<string, string> {
   const startEn = formatDateEn(data.startDateIso);
   const endEn = formatDateEn(data.endDateIso);
-  const months = monthsBetween(data.startDateIso, data.endDateIso);
-  const monthsWordsEn = numberToWordsEn(months);
+  const { months, days } = contractTerm(data.startDateIso, data.endDateIso);
+  // Whole-month terms keep the original wording ("Two"); a part month spells
+  // out both parts ("One month and ten days").
+  const monthsWordsEn = days ? termWordsEn(months, days) : capitalize(numberToWordsEn(months));
+  const monthsWordsAr = days ? termWordsAr(months, days) : numberToWordsAr(months);
 
   const result: Record<string, string> = {
     ...values,
@@ -252,15 +424,20 @@ export function withContractDateFields(
     [CONTRACT_DATE_FIELD_NAMES.endDateAr]: endEn,
     [CONTRACT_DATE_FIELD_NAMES.monthsEn]: String(months),
     [CONTRACT_DATE_FIELD_NAMES.monthsAr]: String(months),
-    [CONTRACT_DATE_FIELD_NAMES.monthsWordsEn]: monthsWordsEn.charAt(0).toUpperCase() + monthsWordsEn.slice(1),
-    [CONTRACT_DATE_FIELD_NAMES.monthsWordsAr]: numberToWordsAr(months),
+    [CONTRACT_DATE_FIELD_NAMES.monthsWordsEn]: monthsWordsEn,
+    [CONTRACT_DATE_FIELD_NAMES.monthsWordsAr]: monthsWordsAr,
     [CONTRACT_DATE_FIELD_NAMES.commencementEn]: startEn,
     [CONTRACT_DATE_FIELD_NAMES.commencementAr]: startEn,
   };
 
   if (data.monthlyRate != null && data.monthlyRate > 0) {
     const monthly = formatCurrency(data.monthlyRate);
-    const totalAmount = Math.round(data.monthlyRate * months * 100) / 100;
+    // Extra days are paid at monthly ÷ 30 and a part-month total is rounded
+    // to whole riyals (HR decision, 2026-12-14) so it can always be spelled
+    // out; whole-month totals are unchanged.
+    const totalAmount = days
+      ? Math.round(data.monthlyRate * months + (data.monthlyRate / 30) * days)
+      : Math.round(data.monthlyRate * months * 100) / 100;
     const total = formatCurrency(totalAmount);
     result[VALUE_OF_SERVICES_FIELD_NAMES.totalEn] = total;
     result[VALUE_OF_SERVICES_FIELD_NAMES.totalAr] = total;
@@ -297,7 +474,7 @@ export async function applyCoordinatorFields(
     setFieldFitted(form, font, name, value);
   }
 
-  form.updateFieldAppearances(font);
+  refreshFieldAppearances(form, font);
   return pdfDoc.save();
 }
 
@@ -375,7 +552,7 @@ export async function fillContractTemplate(employee: HrEmployee): Promise<Uint8A
   setField('fill_10', email);
   setField('Date 14', employee.mobileNumber);
 
-  form.updateFieldAppearances(font);
+  refreshFieldAppearances(form, font);
 
   return pdfDoc.save();
 }
@@ -476,7 +653,8 @@ export async function stampSignaturesAtPositions(
   setField('Mr_2', employee.fullNameAr);
   setField('Date 29', today);
   setField('Date 30', today);
-  form.updateFieldAppearances(font);
+  // Signed from here on: bake the values into the page so they can't be edited.
+  flattenForm(form, font);
 
   const verificationId = newVerificationId();
   const pages = pdfDoc.getPages();
@@ -520,6 +698,9 @@ export async function stampDepartmentHeadSignature(
   pdfDoc.registerFontkit(fontkit);
   const font = await pdfDoc.embedFont(fontBytes, { subset: true });
 
+  // Contracts employee-signed before flattening existed still carry live fields.
+  flattenForm(pdfDoc.getForm(), font);
+
   const image = signatureImageType === 'jpeg'
     ? await pdfDoc.embedJpg(signatureImageBytes)
     : await pdfDoc.embedPng(signatureImageBytes);
@@ -561,6 +742,9 @@ export async function stampFinalSignatorySignature(
   const pdfDoc = await PDFDocument.load(filledPdfBytes);
   pdfDoc.registerFontkit(fontkit);
   const font = await pdfDoc.embedFont(fontBytes, { subset: true });
+
+  // Contracts employee-signed before flattening existed still carry live fields.
+  flattenForm(pdfDoc.getForm(), font);
 
   const image = signatureImageType === 'jpeg'
     ? await pdfDoc.embedJpg(signatureImageBytes)
