@@ -4,13 +4,12 @@ import { Switch } from '@/components/ui/switch';
 import {
   isNotificationSupported,
   getNotificationPermission,
-  isNotificationEnabled,
   setNotificationEnabled,
   isPushSupported,
   isIosNeedsInstall,
   subscribeToPush,
   unsubscribeFromPush,
-  hasActivePushSubscription,
+  shouldShowBrowserNotification,
 } from '@/utils/browserNotifications';
 
 export const NotificationSettings: React.FC = () => {
@@ -23,7 +22,8 @@ export const NotificationSettings: React.FC = () => {
     setSupported(isSupported);
     if (isSupported) {
       setPermission(getNotificationPermission());
-      setEnabled(isNotificationEnabled() && (!isPushSupported() || hasActivePushSubscription()));
+      // ON whenever alerts actually reach this user — old desktop pop-ups or Web Push.
+      setEnabled(shouldShowBrowserNotification());
     }
   }, []);
 
@@ -34,7 +34,8 @@ export const NotificationSettings: React.FC = () => {
       if (checked) {
         const result = await subscribeToPush();
         setPermission(getNotificationPermission());
-        setEnabled(result === 'subscribed');
+        // 'unsupported' (push keys not configured yet) still leaves the old desktop alerts on.
+        setEnabled(result === 'subscribed' || shouldShowBrowserNotification());
       } else {
         await unsubscribeFromPush();
         setNotificationEnabled(false);

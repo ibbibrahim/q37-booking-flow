@@ -100,7 +100,7 @@ interface BrowserNotificationOptions {
 /**
  * Play notification sound
  */
-const playNotificationSound = (): void => {
+export const playNotificationSound = (): void => {
   try {
     // Create an audio context for the notification sound
     const audioContext = new (window.AudioContext || (window as any).webkitAudioContext)();
@@ -284,7 +284,8 @@ export const subscribeToPush = async (): Promise<PushSubscribeResult> => {
  */
 export const syncPushSubscription = async (): Promise<void> => {
   try {
-    if (!isPushSupported() || Notification.permission !== 'granted') {
+    // Respect the user's switch: if they turned notifications off, don't silently re-subscribe.
+    if (!isPushSupported() || Notification.permission !== 'granted' || !isNotificationEnabled()) {
       return;
     }
     const sub = await getOrCreateSubscription();

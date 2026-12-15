@@ -5,7 +5,7 @@ import { useToast } from './ToastContext';
 import { useAuth } from './AuthContext';
 import type { WorkflowRequest } from '../booking_workflow/types/workflow';
 import { notificationsApi, type NotificationDTO } from '../api/notifications';
-import { hasActivePushSubscription, shouldShowBrowserNotification, showBrowserNotification } from '../utils/browserNotifications';
+import { hasActivePushSubscription, playNotificationSound, shouldShowBrowserNotification, showBrowserNotification } from '../utils/browserNotifications';
 import type { EditingRequest } from '../editing_reservation/types/editing';
 
 export interface Notification {
@@ -279,6 +279,17 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
             if (data.url) navigate(data.url);
           }
         });
+      }
+
+      // With Web Push on, the service worker shows the pop-up instead of the blocks above,
+      // so keep the app's own "ding-ding" for the same alerts while the app is open.
+      const wantsBeep =
+        isIngestUser ||
+        isNocUser ||
+        (data.entityType === 'CreativeRequest' && data.type === 'CreativeCommentCreated') ||
+        (isCreativeTeamUser && data.entityType === 'CreativeRequest' && data.type === 'RequestCreated');
+      if (pushActive && wantsBeep && shouldShowBrowserNotification()) {
+        playNotificationSound();
       }
     });
 
