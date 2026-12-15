@@ -14,6 +14,12 @@ import { registerChunkLoadRecovery } from './lib/appVersion';
 
 registerChunkLoadRecovery();
 
+if ('serviceWorker' in navigator && !import.meta.env.DEV) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  });
+}
+
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: { staleTime: 60 * 1000 },

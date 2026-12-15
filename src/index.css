@@ -239,3 +239,22 @@
 .animate-nav-new-dot {
   animation: nav-new-dot 2.4s ease-in-out infinite;
 }
+
+/* Native-feel tweaks */
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+a,
+[role='button'] {
+  touch-action: manipulation;
+}
+
+@media (max-width: 767px) {
+  input,
+  select,
+  textarea {
+    font-size: max(16px, 1em);
+  }
+}

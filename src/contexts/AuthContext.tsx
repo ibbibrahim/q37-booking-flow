@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import apiClient from '../utils/apiClient';
+import { unsubscribeFromPush } from '../utils/browserNotifications';
 
 interface AuthContextType {
   isAuthenticated: boolean;
@@ -122,6 +123,10 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   };
 
   const logout = () => {
+    // Fire-and-forget: pass the token explicitly because storage is cleared immediately below
+    // and axios request interceptors run asynchronously.
+    void unsubscribeFromPush(localStorage.getItem('auth_token'));
+
     localStorage.removeItem('auth_token');
     localStorage.removeItem('auth_user');
 

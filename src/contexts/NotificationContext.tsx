@@ -5,7 +5,7 @@ import { useToast } from './ToastContext';
 import { useAuth } from './AuthContext';
 import type { WorkflowRequest } from '../booking_workflow/types/workflow';
 import { notificationsApi, type NotificationDTO } from '../api/notifications';
-import { shouldShowBrowserNotification, showBrowserNotification } from '../utils/browserNotifications';
+import { hasActivePushSubscription, shouldShowBrowserNotification, showBrowserNotification } from '../utils/browserNotifications';
 import type { EditingRequest } from '../editing_reservation/types/editing';
 
 export interface Notification {
@@ -47,6 +47,18 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const { isAuthenticated, isLoading: authLoading, user } = useAuth();
   const navigate = useNavigate();
   const seenNotificationIdsRef = useRef<Set<number>>(new Set());
+
+  // Service worker asks an already-open window to navigate when a push notification is clicked.
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    const onMessage = (event: MessageEvent) => {
+      if (event.data?.type === 'navigate' && typeof event.data.url === 'string') {
+        navigate(event.data.url);
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', onMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onMessage);
+  }, [navigate]);
 
   useEffect(() => {
     if (authLoading) {
@@ -181,10 +193,13 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       setUnreadCount(prev => prev + 1);
       //showToast(`📬 ${data.title}`, 'info');
 
+      // When Web Push is active the service worker shows the native notification instead.
+      const pushActive = hasActivePushSubscription();
+
       // Browser notification for Ingest users
       const isIngestUser = user?.roles?.includes('Ingest') || false;
 
-      if (isIngestUser && shouldShowBrowserNotification()) {
+      if (!pushActive && isIngestUser && shouldShowBrowserNotification()) {
         showBrowserNotification({
           title: data.title,
           body: data.body || 'You have a new notification',
@@ -205,7 +220,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       // Browser notification for NOC users
       const isNocUser = user?.roles?.includes('NOC') || false;
 
-      if (isNocUser && shouldShowBrowserNotification()) {
+      if (!pushActive && isNocUser && shouldShowBrowserNotification()) {
         showBrowserNotification({
           title: data.title,
           body: data.body || 'You have a new notification',
@@ -226,7 +241,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       // Browser notification for Creative Workflow thread messages only — not claims,
       // completions, approvals, etc. The backend tags every notification's Type, and chat
       // messages are specifically "CreativeCommentCreated".
-      if (data.entityType === 'CreativeRequest' && data.type === 'CreativeCommentCreated' && shouldShowBrowserNotification()) {
+      if (!pushActive && data.entityType === 'CreativeRequest' && data.type === 'CreativeCommentCreated' && shouldShowBrowserNotification()) {
         showBrowserNotification({
           title: data.title,
           body: data.body || 'New message on a creative request',
@@ -247,6 +262,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       const isCreativeTeamUser =
         user?.roles?.some((r) => r === 'GraphicsTeam' || r === 'MotionGraphicsTeam') || false;
       if (
+        !pushActive &&
         isCreativeTeamUser &&
         data.entityType === 'CreativeRequest' &&
         data.type === 'RequestCreated' &&

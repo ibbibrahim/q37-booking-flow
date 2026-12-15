@@ -580,7 +580,7 @@ export const BookingDashboard: React.FC = () => {
 
   return (
     <HrLanguageProvider>
-    <div className="h-screen bg-background flex overflow-hidden">
+    <div className="h-dvh bg-background flex overflow-hidden">
 
       {/* ── SIDEBAR ─────────────────────────────────────────────── */}
       <aside
@@ -938,7 +938,7 @@ export const BookingDashboard: React.FC = () => {
       {/* ── MAIN CONTENT ─────────────────────────────────────────── */}
       <div className="flex-1 flex flex-col min-w-0">
 
-        <header className="bg-card border-b border-border sticky top-0 z-30">
+        <header className="bg-card border-b border-border sticky top-0 z-30 pt-[env(safe-area-inset-top)]">
           {/* 79px + the header's 1px border = the sidebar logo header's h-20 (80px),
               so the two bottom borders form one straight line */}
           <div className="min-h-[79px] px-4 sm:px-6 py-3 flex items-center">
@@ -1019,7 +1019,7 @@ export const BookingDashboard: React.FC = () => {
         </header>
 
         {/* scrollbar-gutter: reserve the scrollbar's width so centred pages don't shift sideways when content switches between scrolling and not scrolling */}
-        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 overflow-y-auto [scrollbar-gutter:stable]">
+        <main className="flex-1 px-4 sm:px-6 lg:px-8 pt-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] overflow-y-auto [scrollbar-gutter:stable]">
           <Outlet />
         </main>
       </div>

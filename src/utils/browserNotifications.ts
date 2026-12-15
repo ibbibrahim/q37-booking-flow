@@ -1,4 +1,5 @@
 // Browser Push Notification Utilities
+import { getVapidPublicKey, subscribePush, unsubscribePush } from '@/api/pushApi';
 
 const NOTIFICATION_PERMISSION_KEY = 'notification_permission_requested';
 const NOTIFICATION_ENABLED_KEY = 'notification_enabled';
@@ -195,4 +196,136 @@ export const getNotificationInstructions = (): string => {
   }
 
   return 'Browser Settings > Site Settings > Notifications';
+};
+
+// ---------------------------------------------------------------------------
+// Web Push (service worker) support
+// ---------------------------------------------------------------------------
+
+const PUSH_SUBSCRIBED_KEY = 'push_subscribed';
+
+export type PushSubscribeResult = 'subscribed' | 'denied' | 'unsupported' | 'error';
+
+export const isPushSupported = (): boolean => {
+  return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+};
+
+export const isIos = (): boolean => {
+  const ua = navigator.userAgent;
+  return /iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+};
+
+export const isStandalone = (): boolean => {
+  return (
+    window.matchMedia('(display-mode: standalone)').matches ||
+    (navigator as unknown as { standalone?: boolean }).standalone === true
+  );
+};
+
+export const isIosNeedsInstall = (): boolean => isIos() && !isStandalone();
+
+const urlBase64ToUint8Array = (base64String: string): Uint8Array => {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(base64);
+  const output = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) {
+    output[i] = raw.charCodeAt(i);
+  }
+  return output;
+};
+
+const getOrCreateSubscription = async (): Promise<PushSubscription | null> => {
+  const publicKey = await getVapidPublicKey();
+  if (!publicKey) {
+    return null;
+  }
+  const reg = await navigator.serviceWorker.ready;
+  const existing = await reg.pushManager.getSubscription();
+  if (existing) {
+    return existing;
+  }
+  return reg.pushManager.subscribe({
+    userVisibleOnly: true,
+    applicationServerKey: urlBase64ToUint8Array(publicKey) as BufferSource,
+  });
+};
+
+/**
+ * Ask for permission and register a push subscription. Must be called from a user tap.
+ */
+export const subscribeToPush = async (): Promise<PushSubscribeResult> => {
+  if (!isPushSupported()) {
+    return 'unsupported';
+  }
+  try {
+    const permission = await Notification.requestPermission();
+    markPermissionRequested();
+    if (permission !== 'granted') {
+      return 'denied';
+    }
+    setNotificationEnabled(true);
+
+    const sub = await getOrCreateSubscription();
+    if (!sub) {
+      return 'unsupported';
+    }
+    await subscribePush(sub.toJSON());
+    localStorage.setItem(PUSH_SUBSCRIBED_KEY, 'true');
+    return 'subscribed';
+  } catch (error) {
+    console.error('Error subscribing to push:', error);
+    return 'error';
+  }
+};
+
+/**
+ * Silently (re)register the subscription for the current user. Never prompts.
+ */
+export const syncPushSubscription = async (): Promise<void> => {
+  try {
+    if (!isPushSupported() || Notification.permission !== 'granted') {
+      return;
+    }
+    const sub = await getOrCreateSubscription();
+    if (!sub) {
+      return;
+    }
+    await subscribePush(sub.toJSON());
+    localStorage.setItem(PUSH_SUBSCRIBED_KEY, 'true');
+  } catch {
+    // ignore
+  }
+};
+
+/**
+ * Remove the subscription server-side and locally. Pass authToken when localStorage may already be cleared.
+ */
+export const unsubscribeFromPush = async (authToken?: string | null): Promise<void> => {
+  try {
+    if (isPushSupported()) {
+      const reg = await navigator.serviceWorker.getRegistration();
+      const sub = reg ? await reg.pushManager.getSubscription() : null;
+      if (sub) {
+        try {
+          await unsubscribePush(sub.endpoint, authToken);
+        } catch {
+          // ignore
+        }
+        await sub.unsubscribe();
+      }
+    }
+  } catch {
+    // ignore
+  } finally {
+    localStorage.removeItem(PUSH_SUBSCRIBED_KEY);
+  }
+};
+
+export const hasActivePushSubscription = (): boolean => {
+  return (
+    localStorage.getItem(PUSH_SUBSCRIBED_KEY) === 'true' &&
+    isNotificationSupported() &&
+    Notification.permission === 'granted'
+  );
 };

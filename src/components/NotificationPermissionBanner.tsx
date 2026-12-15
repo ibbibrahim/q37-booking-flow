@@ -9,9 +9,19 @@ import {
   hasRequestedPermission,
   requestNotificationPermission,
   getNotificationInstructions,
-  isNotificationEnabled,
-  setNotificationEnabled,
+  isPushSupported,
+  isIosNeedsInstall,
+  subscribeToPush,
+  syncPushSubscription,
 } from '@/utils/browserNotifications';
+
+const DISMISSED_UNTIL_KEY = 'notification_banner_dismissed_until';
+const DISMISS_DURATION_MS = 7 * 24 * 60 * 60 * 1000;
+
+const isDismissedRecently = (): boolean => {
+  const until = Number(localStorage.getItem(DISMISSED_UNTIL_KEY) || 0);
+  return until > Date.now();
+};
 
 export const NotificationPermissionBanner: React.FC = () => {
   const { user } = useAuth();
@@ -20,44 +30,58 @@ export const NotificationPermissionBanner: React.FC = () => {
   const [isRequesting, setIsRequesting] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
   const [dismissed, setDismissed] = useState(false);
+  const needsIosInstall = isIosNeedsInstall();
 
-  // Roles whose workflow already pushes native browser notifications — see
-  // NotificationContext.tsx's NotificationCreated handler for where each is consumed.
-  const CREATIVE_ROLES = ['SocialMedia', 'Booking', 'GraphicsTeam', 'MotionGraphicsTeam'];
-  const wantsBrowserNotifications =
-    user?.roles?.includes('Ingest') ||
-    user?.roles?.includes('NOC') ||
-    user?.roles?.some((r) => CREATIVE_ROLES.includes(r)) ||
-    false;
+  // Re-register the push subscription for whoever is logged in (re-login / shared device).
+  useEffect(() => {
+    if (user?.id == null) return;
+    if (isPushSupported() && getNotificationPermission() === 'granted') {
+      void syncPushSubscription();
+    }
+  }, [user?.id]);
 
   useEffect(() => {
-    if (!wantsBrowserNotifications) {
+    if (!user) {
       return;
     }
 
-    if (!isNotificationSupported()) {
+    if (!isNotificationSupported() && !needsIosInstall) {
+      return;
+    }
+
+    if (needsIosInstall) {
+      if (!dismissed && !isDismissedRecently()) {
+        setShowBanner(true);
+      }
       return;
     }
 
     const currentPermission = getNotificationPermission();
     setPermission(currentPermission);
 
-    // Show banner if:
-    // 1. Permission is default (not asked yet)
-    // 2. User hasn't been asked before OR permission is denied
-    // 3. User hasn't dismissed the banner
-    if (currentPermission === 'default' && !hasRequestedPermission() && !dismissed) {
+    if (dismissed || isDismissedRecently()) {
+      return;
+    }
+
+    if (currentPermission === 'default' && !hasRequestedPermission()) {
       setShowBanner(true);
-    } else if (currentPermission === 'denied' && hasRequestedPermission() && !dismissed) {
+    } else if (currentPermission === 'denied' && hasRequestedPermission()) {
       setShowBanner(true);
     }
-  }, [wantsBrowserNotifications, dismissed]);
+  }, [user, dismissed, needsIosInstall]);
 
   const handleEnableNotifications = async () => {
     setIsRequesting(true);
 
     try {
-      const result = await requestNotificationPermission();
+      let result: 'default' | 'granted' | 'denied';
+      if (isPushSupported()) {
+        const pushResult = await subscribeToPush();
+        result = getNotificationPermission();
+        if (pushResult === 'denied') result = 'denied';
+      } else {
+        result = await requestNotificationPermission();
+      }
       setPermission(result);
 
       if (result === 'granted') {
@@ -68,8 +92,6 @@ export const NotificationPermissionBanner: React.FC = () => {
         setTimeout(() => {
           setShowSuccess(false);
         }, 5000);
-      } else if (result === 'denied') {
-        // Keep banner visible to show instructions
       }
     } catch (error) {
       console.error('Error enabling notifications:', error);
@@ -79,15 +101,16 @@ export const NotificationPermissionBanner: React.FC = () => {
   };
 
   const handleDismiss = () => {
+    localStorage.setItem(DISMISSED_UNTIL_KEY, String(Date.now() + DISMISS_DURATION_MS));
     setDismissed(true);
     setShowBanner(false);
   };
 
-  if (!wantsBrowserNotifications) {
+  if (!user) {
     return null;
   }
 
-  if (!isNotificationSupported()) {
+  if (!isNotificationSupported() && !needsIosInstall) {
     return null;
   }
 
@@ -95,11 +118,11 @@ export const NotificationPermissionBanner: React.FC = () => {
   if (showSuccess) {
     return (
       <div className="fixed top-20 right-4 z-50 max-w-md animate-in slide-in-from-top">
-        <Alert className="bg-green-50 dark:bg-green-900/20 border-green-200 dark:border-green-800">
-          <CheckCircle className="h-4 w-4 text-green-600 dark:text-green-400" />
-          <AlertTitle className="text-green-800 dark:text-green-300">Notifications Enabled</AlertTitle>
-          <AlertDescription className="text-green-700 dark:text-green-400">
-            You'll now receive desktop notifications for new activity on your requests
+        <Alert className="bg-success/10 border-success/30">
+          <CheckCircle className="h-4 w-4 text-success" />
+          <AlertTitle className="text-success">Notifications Enabled</AlertTitle>
+          <AlertDescription className="text-success">
+            You'll now receive notifications on this device.
           </AlertDescription>
         </Alert>
       </div>
@@ -113,7 +136,7 @@ export const NotificationPermissionBanner: React.FC = () => {
         <Alert className="bg-card border-primary/50 shadow-lg">
           <Bell className="h-4 w-4 text-primary" />
           <AlertTitle className="flex items-center justify-between">
-            <span>Enable Desktop Notifications</span>
+            <span>Enable Notifications</span>
             <Button
               variant="ghost"
               size="icon"
@@ -124,10 +147,14 @@ export const NotificationPermissionBanner: React.FC = () => {
             </Button>
           </AlertTitle>
           <AlertDescription className="space-y-3">
-            {permission === 'default' ? (
+            {needsIosInstall ? (
+              <p className="text-sm">
+                To get notifications on iPhone: tap the Share button, choose “Add to Home Screen”, then open QBC Workflow from your home screen and sign in.
+              </p>
+            ) : permission === 'default' ? (
               <>
                 <p className="text-sm">
-                  Get alerted about new requests and messages, even when this tab is in the background.
+                  Get alerted on your phone or PC about comments, messages and status changes — even when the app is closed.
                 </p>
                 <Button
                   onClick={handleEnableNotifications}
@@ -151,9 +178,9 @@ export const NotificationPermissionBanner: React.FC = () => {
             ) : permission === 'denied' ? (
               <>
                 <div className="flex items-start gap-2">
-                  <AlertCircle className="h-4 w-4 text-yellow-600 dark:text-yellow-400 mt-0.5 shrink-0" />
+                  <AlertCircle className="h-4 w-4 text-warning mt-0.5 shrink-0" />
                   <div className="space-y-2">
-                    <p className="text-sm font-medium text-yellow-800 dark:text-yellow-300">
+                    <p className="text-sm font-medium text-warning">
                       Notifications Blocked
                     </p>
                     <p className="text-xs text-muted-foreground">
