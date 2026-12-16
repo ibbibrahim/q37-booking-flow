@@ -193,6 +193,7 @@ export interface HrEmployee {
   bankBranch: string | null;
   bankAccountNumber: string | null;
   bankIban: string | null;
+  salaryPaymentMethod: 'BankTransfer' | 'Cheque' | null;
   declarationAccepted: boolean | null;
   declarationAcceptedAt: string | null;
 

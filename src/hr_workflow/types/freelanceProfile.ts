@@ -73,6 +73,7 @@ export interface FreelanceProfileSubmission {
   bankBranch: string | null;
   bankAccountNumber: string | null;
   bankIban: string | null;
+  salaryPaymentMethod: SalaryPaymentMethod | null;
   declarationAccepted: boolean;
   declarationAcceptedAt: string | null;
   matchedEmployeeId: number | null;
@@ -150,6 +151,7 @@ export interface FreelanceProfileFormFields {
   bankBranch: string;
   bankAccountNumber: string;
   bankIban: string;
+  salaryPaymentMethod: SalaryPaymentMethod | '';
   declarationAccepted: boolean;
 }
 
@@ -160,8 +162,32 @@ export interface FreelanceProfileFormFiles {
   cv: File | null;
   employerNocLetter: File | null;
   employerEstablishmentCard: File | null;
+  /** Family sponsorship only — uploaded on /employee-profile. */
+  sponsorQid: File | null;
   bankCertificate: File | null;
 }
+
+export type SalaryPaymentMethod = 'BankTransfer' | 'Cheque';
+
+// Display names must match the backend's QatarBankCodes (HrBankCertificateScanService).
+export const QATAR_BANKS: { code: string; name: string }[] = [
+  { code: 'QNBA', name: 'QNB' },
+  { code: 'CBQA', name: 'Commercial Bank' },
+  { code: 'DOHB', name: 'Doha Bank' },
+  { code: 'QISB', name: 'Qatar Islamic Bank (QIB)' },
+  { code: 'QIIB', name: 'QIIB' },
+  { code: 'MAFR', name: 'Masraf Al Rayan' },
+  { code: 'ABQQ', name: 'Ahli Bank' },
+  { code: 'BRWA', name: 'Dukhan Bank' },
+  { code: 'KLJI', name: 'Al Khaliji' },
+  { code: 'IBOQ', name: 'International Bank of Qatar' },
+  { code: 'ARAB', name: 'Arab Bank' },
+  { code: 'HSBC', name: 'HSBC' },
+  { code: 'SCBL', name: 'Standard Chartered' },
+  { code: 'MSHQ', name: 'Mashreq' },
+  { code: 'BNPA', name: 'BNP Paribas' },
+  { code: 'QDBA', name: 'Qatar Development Bank' },
+];
 
 export type ResidencyType = 'Company' | 'Housing' | 'Family' | 'QatariNational';
 export type ResidencyDocKey = 'noc' | 'establishmentCard' | 'sponsorQid';

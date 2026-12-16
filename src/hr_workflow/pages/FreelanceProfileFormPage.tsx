@@ -30,8 +30,10 @@ import type {
   FreelanceProfileFormFiles,
   ResidencyDocKey,
   ResidencyType,
+  SalaryPaymentMethod,
 } from '../types/freelanceProfile';
-import { RESIDENCY_TYPES } from '../types/freelanceProfile';
+import { QATAR_BANKS, RESIDENCY_TYPES } from '../types/freelanceProfile';
+import { bankFromIban, isValidIban, normalizeIban } from '../utils/hrUtils';
 import type { HrQidScanResult } from '../types/hrApi';
 
 const DECLARATION_EN =
@@ -116,12 +118,12 @@ const emptyFields: FreelanceProfileFormFields = {
   personalEmail: '', address: '', residenceCountry: '', languages: '',
   emergencyContactName: '', emergencyContactRelationship: '', emergencyContactPhoneCountryCode: '+974', emergencyContactPhone: '',
   hasRelativesAtQbc: null, relativeFullName: '', relativeRelationship: '', relativeDepartment: '',
-  bankBeneficiaryName: '', bankName: '', bankBranch: '', bankAccountNumber: '', bankIban: '',
+  bankBeneficiaryName: '', bankName: '', bankBranch: '', bankAccountNumber: '', bankIban: '', salaryPaymentMethod: '',
   declarationAccepted: false,
 };
 
 const emptyFiles: FreelanceProfileFormFiles = {
-  qidImage: null, passportImage: null, photo: null, cv: null, employerNocLetter: null, employerEstablishmentCard: null, bankCertificate: null,
+  qidImage: null, passportImage: null, photo: null, cv: null, employerNocLetter: null, employerEstablishmentCard: null, sponsorQid: null, bankCertificate: null,
 };
 
 function Req() {
@@ -224,6 +226,10 @@ function FreelanceProfileFormContent() {
   const [scanningBank, setScanningBank] = useState(false);
   const [bankScanApplied, setBankScanApplied] = useState(false);
   const [bankScanWarnings, setBankScanWarnings] = useState<string[]>([]);
+  const [bankNameOther, setBankNameOther] = useState(false);
+  // Only flag a wrong IBAN once the person leaves the field (or submits),
+  // not on every keystroke while they are still typing it.
+  const [ibanBlurred, setIbanBlurred] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
   const [submittedCount, setSubmittedCount] = useState(0);
@@ -248,6 +254,8 @@ function FreelanceProfileFormContent() {
     setQidScanResult(null);
     setBankScanApplied(false);
     setBankScanWarnings([]);
+    setBankNameOther(false);
+    setIbanBlurred(false);
     setActiveTab('personal');
   };
 
@@ -279,9 +287,21 @@ function FreelanceProfileFormContent() {
       // image/number can't be submitted alongside the passport route.
       handleQidFileSelect(null);
       setFields((prev) => ({
-        ...prev, qid: '', qidExpiry: '', residencyType: '', canProvideResidencyDocs: null, residencyDocsNote: '',
+        ...prev, qid: '', qidExpiry: '', residencyType: '', canProvideResidencyDocs: null, residencyDocsNote: '', employer: '',
       }));
+      clearResidencyFiles();
     }
+  };
+
+  // Residency documents depend on the residency type — drop them whenever
+  // the type changes (or the QID path is abandoned) so files picked for a
+  // different type are never submitted.
+  const clearResidencyFiles = () =>
+    setFiles((prev) => ({ ...prev, employerNocLetter: null, employerEstablishmentCard: null, sponsorQid: null }));
+
+  const handleResidencyTypeChange = (type: ResidencyType) => {
+    setFields((prev) => ({ ...prev, residencyType: type, canProvideResidencyDocs: null, residencyDocsNote: '', employer: '' }));
+    clearResidencyFiles();
   };
 
   const handleScanQid = async () => {
@@ -311,9 +331,27 @@ function FreelanceProfileFormContent() {
     }
   };
 
+  const handleSalaryPaymentMethodChange = (method: SalaryPaymentMethod) => {
+    if (method === 'Cheque') {
+      setFields((prev) => ({
+        ...prev, bankBeneficiaryName: '', bankName: '', bankBranch: '', bankAccountNumber: '', bankIban: '', salaryPaymentMethod: method,
+      }));
+      setFile('bankCertificate', null);
+      setBankScanApplied(false);
+      setBankScanWarnings([]);
+      setBankNameOther(false);
+      return;
+    }
+    setFields((prev) => ({
+      ...prev,
+      bankBeneficiaryName: prev.bankBeneficiaryName.trim() ? prev.bankBeneficiaryName : prev.fullNameEn.trim(),
+      salaryPaymentMethod: method,
+    }));
+  };
+
   const handleBankCertificateSelect = (file: File | null) => {
-    if (file && !ALLOWED_IMAGE_TYPES.includes(file.type)) {
-      showToast('Only JPG, PNG, or WEBP images are allowed.', 'error');
+    if (file && !ALLOWED_IMAGE_TYPES.includes(file.type) && file.type !== 'application/pdf') {
+      showToast('Only JPG, PNG, WEBP or PDF files are allowed.', 'error');
       return;
     }
     setFile('bankCertificate', file);
@@ -329,13 +367,14 @@ function FreelanceProfileFormContent() {
 
       setFields((prev) => {
         const next = { ...prev };
-        if (result.beneficiaryName) { next.bankBeneficiaryName = result.beneficiaryName; }
+        if (result.beneficiaryName && !prev.bankBeneficiaryName.trim()) { next.bankBeneficiaryName = result.beneficiaryName; }
         if (result.bankName) { next.bankName = result.bankName; }
         if (result.branch) { next.bankBranch = result.branch; }
         if (result.accountNumber) { next.bankAccountNumber = result.accountNumber; }
-        if (result.iban) { next.bankIban = result.iban; }
+        if (result.iban) { next.bankIban = normalizeIban(result.iban); }
         return next;
       });
+      if (result.bankName) setBankNameOther(!QATAR_BANKS.some((b) => b.name === result.bankName));
       setBankScanApplied(true);
       setBankScanWarnings(result.warnings);
     } catch (error) {
@@ -348,10 +387,14 @@ function FreelanceProfileFormContent() {
   // ---- Per-tab completeness (drives tab-gating, final submit, AND which
   // fields get a red border once shown) ----
 
-  // Candidates already in Qatar (hiring link, QID present) declare their
-  // residency type and whether they can provide the residency documents.
-  const showResidency = isPreHireCandidate && !noQid;
+  // Anyone already in Qatar (QID present) states their residency type.
+  // Candidates (hiring link) only declare whether they can provide the
+  // residency documents before starting; existing staff (/employee-profile)
+  // upload them now.
+  const showResidency = !noQid;
   const residencyDocs = fields.residencyType ? RESIDENCY_TYPES[fields.residencyType].docs : [];
+  const askResidencyDeclaration = showResidency && isPreHireCandidate && residencyDocs.length > 0;
+  const uploadResidencyDocs = showResidency && !isPreHireCandidate;
 
   const personalMissing = {
     title: !fields.title,
@@ -376,11 +419,12 @@ function FreelanceProfileFormContent() {
     photo: !files.photo,
     cv: !files.cv,
     residencyType: showResidency && !fields.residencyType,
-    canProvideResidencyDocs: showResidency && residencyDocs.length > 0 && fields.canProvideResidencyDocs === null,
-    residencyDocsNote: showResidency && residencyDocs.length > 0 && fields.canProvideResidencyDocs === false && !fields.residencyDocsNote.trim(),
-    employer: !isPreHireCandidate && !fields.employer.trim(),
-    employerNocLetter: !isPreHireCandidate && !files.employerNocLetter,
-    employerEstablishmentCard: !isPreHireCandidate && !files.employerEstablishmentCard,
+    canProvideResidencyDocs: askResidencyDeclaration && fields.canProvideResidencyDocs === null,
+    residencyDocsNote: askResidencyDeclaration && fields.canProvideResidencyDocs === false && !fields.residencyDocsNote.trim(),
+    employer: uploadResidencyDocs && fields.residencyType === 'Company' && !fields.employer.trim(),
+    employerNocLetter: uploadResidencyDocs && residencyDocs.includes('noc') && !files.employerNocLetter,
+    employerEstablishmentCard: uploadResidencyDocs && residencyDocs.includes('establishmentCard') && !files.employerEstablishmentCard,
+    sponsorQid: uploadResidencyDocs && residencyDocs.includes('sponsorQid') && !files.sponsorQid,
     emergencyContactName: !fields.emergencyContactName.trim(),
     emergencyContactRelationship: !fields.emergencyContactRelationship.trim(),
     emergencyContactPhone: !fields.emergencyContactPhone.trim(),
@@ -402,13 +446,15 @@ function FreelanceProfileFormContent() {
   const isCertificatesComplete = () =>
     certificates.every((c) => c.file || (!c.title.trim() && !c.file));
 
+  const isCheque = fields.salaryPaymentMethod === 'Cheque';
+  const ibanInvalid = !isCheque && fields.bankIban.trim() !== '' && !isValidIban(fields.bankIban);
   const bankMissing = {
-    bankBeneficiaryName: !fields.bankBeneficiaryName.trim(),
-    bankName: !fields.bankName.trim(),
-    bankBranch: !fields.bankBranch.trim(),
-    bankAccountNumber: !fields.bankAccountNumber.trim(),
-    bankIban: !fields.bankIban.trim(),
-    bankCertificate: !files.bankCertificate,
+    salaryPaymentMethod: !fields.salaryPaymentMethod,
+    bankBeneficiaryName: !isCheque && !fields.bankBeneficiaryName.trim(),
+    bankName: !isCheque && !fields.bankName.trim(),
+    bankAccountNumber: !isCheque && !fields.bankAccountNumber.trim(),
+    bankIban: !isCheque && (!fields.bankIban.trim() || ibanInvalid),
+    bankCertificate: !isCheque && !files.bankCertificate,
   };
   const isBankComplete = () => !Object.values(bankMissing).some(Boolean);
 
@@ -707,17 +753,6 @@ function FreelanceProfileFormContent() {
                 </div>
               </div>
 
-              {!isPreHireCandidate && (
-                <div className="rounded-lg border border-border p-4 space-y-3">
-                  <Label className="text-sm font-medium">Employer <Req /></Label>
-                  <Input className={err('personal', personalMissing.employer)} value={fields.employer} onChange={(e) => update('employer', e.target.value)} disabled={submitting} placeholder="Sponsoring/staffing company" />
-                  <div className="flex flex-wrap gap-2">
-                    <FileInputButton label="Attach NOC letter *" file={files.employerNocLetter} onSelect={(f) => setFile('employerNocLetter', f)} disabled={submitting} error={showErrors.personal && personalMissing.employerNocLetter} />
-                    <FileInputButton label="Attach company establishment card *" file={files.employerEstablishmentCard} onSelect={(f) => setFile('employerEstablishmentCard', f)} disabled={submitting} error={showErrors.personal && personalMissing.employerEstablishmentCard} />
-                  </div>
-                </div>
-              )}
-
               <div className="rounded-lg border border-border p-4 space-y-3">
                 <Label className="text-sm font-medium">Emergency Contact <Req /></Label>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -746,7 +781,7 @@ function FreelanceProfileFormContent() {
                     <Label className="mb-1.5 block text-xs">Residency type / نوع الإقامة</Label>
                     <Select
                       value={fields.residencyType}
-                      onValueChange={(v) => setFields((prev) => ({ ...prev, residencyType: v as ResidencyType, canProvideResidencyDocs: null, residencyDocsNote: '' }))}
+                      onValueChange={(v) => handleResidencyTypeChange(v as ResidencyType)}
                       disabled={submitting}
                     >
                       <SelectTrigger className={err('personal', personalMissing.residencyType)}><SelectValue placeholder="Select" /></SelectTrigger>
@@ -760,7 +795,11 @@ function FreelanceProfileFormContent() {
                   {fields.residencyType && residencyDocs.length > 0 && (
                     <div className="space-y-2">
                       <div className="rounded-md border border-border bg-muted/40 p-3 text-sm text-foreground">
-                        <p className="mb-2">You are kindly requested to provide the following documents <span className="font-semibold text-destructive">prior to your starting date</span>:</p>
+                        {isPreHireCandidate ? (
+                          <p className="mb-2">You are kindly requested to provide the following documents <span className="font-semibold text-destructive">prior to your starting date</span>:</p>
+                        ) : (
+                          <p className="mb-2">Please upload the following documents below:</p>
+                        )}
                         <ol className="list-decimal space-y-1 pl-5">
                           {residencyDocs.map(residencyDocLine).map((d) => (
                             <li key={d.en}>{d.en}{d.enNote && <> <span className="text-destructive">{d.enNote}</span></>}</li>
@@ -771,7 +810,11 @@ function FreelanceProfileFormContent() {
                         )}
                       </div>
                       <div dir="rtl" lang="ar" className="rounded-md border border-border bg-muted/40 p-3 text-right text-sm leading-relaxed text-foreground">
-                        <p className="mb-2">يُرجى التكرم بتقديم المستندات التالية <span className="font-semibold text-destructive">قبل تاريخ مباشرة العمل</span>:</p>
+                        {isPreHireCandidate ? (
+                          <p className="mb-2">يُرجى التكرم بتقديم المستندات التالية <span className="font-semibold text-destructive">قبل تاريخ مباشرة العمل</span>:</p>
+                        ) : (
+                          <p className="mb-2">يرجى إرفاق المستندات التالية أدناه:</p>
+                        )}
                         <ol className="list-decimal space-y-1 pr-5">
                           {residencyDocs.map(residencyDocLine).map((d) => (
                             <li key={d.ar}>{d.ar}{d.arNote && <> <span className="text-destructive">{d.arNote}</span></>}</li>
@@ -783,7 +826,46 @@ function FreelanceProfileFormContent() {
                       </div>
                     </div>
                   )}
-                  {fields.residencyType && residencyDocs.length > 0 && (
+                  {uploadResidencyDocs && fields.residencyType && residencyDocs.length > 0 && (
+                    <div className="space-y-3">
+                      {fields.residencyType === 'Company' && (
+                        <div>
+                          <Label className="mb-1.5 block text-xs">Sponsoring company name / اسم الشركة الكفيلة <Req /></Label>
+                          <Input className={err('personal', personalMissing.employer)} value={fields.employer} onChange={(e) => update('employer', e.target.value)} disabled={submitting} />
+                        </div>
+                      )}
+                      <div className="flex flex-wrap gap-2">
+                        {residencyDocs.includes('noc') && (
+                          <FileInputButton
+                            label={fields.residencyType === 'Family' ? "Upload sponsor's NOC letter *" : 'Upload NOC letter *'}
+                            file={files.employerNocLetter}
+                            onSelect={(f) => setFile('employerNocLetter', f)}
+                            disabled={submitting}
+                            error={showErrors.personal && personalMissing.employerNocLetter}
+                          />
+                        )}
+                        {residencyDocs.includes('establishmentCard') && (
+                          <FileInputButton
+                            label="Upload establishment card *"
+                            file={files.employerEstablishmentCard}
+                            onSelect={(f) => setFile('employerEstablishmentCard', f)}
+                            disabled={submitting}
+                            error={showErrors.personal && personalMissing.employerEstablishmentCard}
+                          />
+                        )}
+                        {residencyDocs.includes('sponsorQid') && (
+                          <FileInputButton
+                            label="Upload sponsor's QID *"
+                            file={files.sponsorQid}
+                            onSelect={(f) => setFile('sponsorQid', f)}
+                            disabled={submitting}
+                            error={showErrors.personal && personalMissing.sponsorQid}
+                          />
+                        )}
+                      </div>
+                    </div>
+                  )}
+                  {askResidencyDeclaration && (
                     <div className="space-y-3">
                       <Label className="text-sm font-medium block">
                         Will you be able to provide these documents prior to your starting date? / هل ستتمكن من تقديم هذه المستندات قبل تاريخ مباشرة العمل؟ <Req />
@@ -966,44 +1048,94 @@ function FreelanceProfileFormContent() {
             {/* ============ 5. BANK ACCOUNT ============ */}
             {!isPreHireCandidate && (
             <TabsContent value="bank" className="mt-6 space-y-4">
-              <div className="rounded-lg border border-dashed border-border p-4 space-y-3">
-                <Label className="text-sm font-medium">Bank Account Certificate <Req /></Label>
-                <div className="flex flex-wrap items-center gap-2">
-                  <FileInputButton label="Attach bank certificate" file={files.bankCertificate} onSelect={handleBankCertificateSelect} disabled={submitting} error={showErrors.bank && bankMissing.bankCertificate} />
-                  <Button type="button" size="sm" disabled={!files.bankCertificate || scanningBank || submitting} onClick={handleScanBankCertificate} className="gap-1.5">
-                    {scanningBank ? <><Loader2 className="h-3.5 w-3.5 animate-spin" /> Reading…</> : <><ScanLine size={14} /> Read Certificate</>}
-                  </Button>
+              <div className="rounded-lg border border-border p-4 space-y-3">
+                <Label className="text-sm font-medium">How will you receive your salary? / كيف ستستلم راتبك؟ <Req /></Label>
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" size="sm" variant={fields.salaryPaymentMethod === 'BankTransfer' ? 'default' : 'outline'} onClick={() => handleSalaryPaymentMethodChange('BankTransfer')} disabled={submitting}>Bank transfer / تحويل بنكي</Button>
+                  <Button type="button" size="sm" variant={fields.salaryPaymentMethod === 'Cheque' ? 'default' : 'outline'} onClick={() => handleSalaryPaymentMethodChange('Cheque')} disabled={submitting}>Cheque — I don't have a bank account / شيك — ليس لدي حساب بنكي</Button>
                 </div>
-                {bankScanApplied && (
-                  <div className="text-xs space-y-1 rounded-md bg-muted/50 p-2.5">
-                    <p className="text-foreground font-medium flex items-center gap-1.5"><ShieldCheck size={13} className="text-success" /> Fields the scan could read are filled in below — check them, and fill in any it couldn't read.</p>
-                    {bankScanWarnings.length > 0 && <p className="text-warning">Couldn't read: {bankScanWarnings.join(', ')}</p>}
-                  </div>
+                {showErrors.bank && bankMissing.salaryPaymentMethod && (
+                  <p className="text-xs text-destructive">Please choose one.</p>
                 )}
               </div>
-              <p className="text-xs text-muted-foreground">Bank certificates vary by bank, so double-check the details filled in from the scan.</p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <Label className="mb-1.5 block text-xs">Beneficiary Name <Req /></Label>
-                  <Input className={err('bank', bankMissing.bankBeneficiaryName)} value={fields.bankBeneficiaryName} onChange={(e) => update('bankBeneficiaryName', e.target.value)} disabled={submitting} />
+              {isCheque && (
+                <div className="rounded-md border border-border bg-muted/40 p-3 text-sm space-y-1">
+                  <p>Your salary will be paid by cheque. Please inform HR once you open a bank account.</p>
+                  <p dir="rtl" className="text-right">سيتم صرف راتبك بشيك. يرجى إبلاغ الموارد البشرية عند فتح حساب بنكي.</p>
                 </div>
-                <div>
-                  <Label className="mb-1.5 block text-xs">Bank Name <Req /></Label>
-                  <Input className={err('bank', bankMissing.bankName)} value={fields.bankName} onChange={(e) => update('bankName', e.target.value)} disabled={submitting} />
-                </div>
-                <div>
-                  <Label className="mb-1.5 block text-xs">Branch <Req /></Label>
-                  <Input className={err('bank', bankMissing.bankBranch)} value={fields.bankBranch} onChange={(e) => update('bankBranch', e.target.value)} disabled={submitting} />
-                </div>
-                <div>
-                  <Label className="mb-1.5 block text-xs">Account Number <Req /></Label>
-                  <Input className={err('bank', bankMissing.bankAccountNumber)} value={fields.bankAccountNumber} onChange={(e) => update('bankAccountNumber', e.target.value)} disabled={submitting} />
-                </div>
-                <div>
-                  <Label className="mb-1.5 block text-xs">IBAN Number <Req /></Label>
-                  <Input className={err('bank', bankMissing.bankIban)} value={fields.bankIban} onChange={(e) => update('bankIban', e.target.value)} disabled={submitting} />
-                </div>
-              </div>
+              )}
+              {fields.salaryPaymentMethod === 'BankTransfer' && (
+                <>
+                  <div className="rounded-lg border border-dashed border-border p-4 space-y-3">
+                    <Label className="text-sm font-medium">Bank Account Certificate (image or PDF) <Req /></Label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <FileInputButton label="Attach bank certificate" accept="image/jpeg,image/png,image/webp,application/pdf" file={files.bankCertificate} onSelect={handleBankCertificateSelect} disabled={submitting} error={showErrors.bank && bankMissing.bankCertificate} />
+                      <Button type="button" size="sm" disabled={!files.bankCertificate || scanningBank || submitting} onClick={handleScanBankCertificate} className="gap-1.5">
+                        {scanningBank ? <><Loader2 className="h-3.5 w-3.5 animate-spin" /> Reading…</> : <><ScanLine size={14} /> Read Certificate</>}
+                      </Button>
+                    </div>
+                    {bankScanApplied && (
+                      <div className="text-xs space-y-1 rounded-md bg-muted/50 p-2.5">
+                        <p className="text-foreground font-medium flex items-center gap-1.5"><ShieldCheck size={13} className="text-success" /> Fields the scan could read are filled in below — check them, and fill in any it couldn't read.</p>
+                        {bankScanWarnings.length > 0 && <p className="text-warning">Couldn't read: {bankScanWarnings.join(', ')}</p>}
+                      </div>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <Label className="mb-1.5 block text-xs">Beneficiary Name <Req /></Label>
+                      <Input className={err('bank', bankMissing.bankBeneficiaryName)} value={fields.bankBeneficiaryName} onChange={(e) => update('bankBeneficiaryName', e.target.value)} disabled={submitting} />
+                    </div>
+                    <div>
+                      <Label className="mb-1.5 block text-xs">Bank Name <Req /></Label>
+                      <Select
+                        value={bankNameOther ? '__other__' : (QATAR_BANKS.some((b) => b.name === fields.bankName) ? fields.bankName : '')}
+                        onValueChange={(v) => {
+                          if (v === '__other__') { setBankNameOther(true); update('bankName', ''); }
+                          else { setBankNameOther(false); update('bankName', v); }
+                        }}
+                        disabled={submitting}
+                      >
+                        <SelectTrigger className={err('bank', bankMissing.bankName)}><SelectValue placeholder="Select bank" /></SelectTrigger>
+                        <SelectContent>
+                          {QATAR_BANKS.map((b) => <SelectItem key={b.code} value={b.name}>{b.name}</SelectItem>)}
+                          <SelectItem value="__other__">Other</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      {bankNameOther && (
+                        <Input className={cn('mt-2', err('bank', bankMissing.bankName))} placeholder="Bank name" value={fields.bankName} onChange={(e) => update('bankName', e.target.value)} disabled={submitting} />
+                      )}
+                    </div>
+                    <div>
+                      <Label className="mb-1.5 block text-xs">Branch (optional)</Label>
+                      <Input value={fields.bankBranch} onChange={(e) => update('bankBranch', e.target.value)} disabled={submitting} />
+                    </div>
+                    <div>
+                      <Label className="mb-1.5 block text-xs">Account Number <Req /></Label>
+                      <Input className={err('bank', bankMissing.bankAccountNumber)} value={fields.bankAccountNumber} onChange={(e) => update('bankAccountNumber', e.target.value)} disabled={submitting} />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <Label className="mb-1.5 block text-xs">IBAN Number <Req /></Label>
+                      <Input
+                        className={err('bank', bankMissing.bankIban)}
+                        placeholder="QA00 XXXX 0000 0000 0000 0000 0000 0"
+                        value={fields.bankIban}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          update('bankIban', v);
+                          const detected = bankFromIban(v);
+                          if (!bankNameOther && !fields.bankName && detected) update('bankName', detected);
+                        }}
+                        onBlur={() => { update('bankIban', normalizeIban(fields.bankIban)); setIbanBlurred(true); }}
+                        disabled={submitting}
+                      />
+                      {ibanInvalid && (ibanBlurred || showErrors.bank) && (
+                        <p className="text-xs text-destructive mt-1">This IBAN doesn't look right — please check it.</p>
+                      )}
+                    </div>
+                  </div>
+                </>
+              )}
               {showErrors.bank && !isBankComplete() && (
                 <p className="text-sm text-destructive font-medium">Please fill in every field outlined in red above.</p>
               )}

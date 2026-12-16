@@ -1,6 +1,7 @@
 import type { ContractType, EmployeeStatus, LeaveRequestStatus } from '../types/hr';
 import type { HrContractStatus, HrEmployeeStatus, HrConductRecordType, HrDisciplinaryLevel } from '../types/hrApi';
 import type { HrTranslationKey } from '../i18n/translations';
+import { QATAR_BANKS } from '../types/freelanceProfile';
 
 /** Seeded PRNG (mulberry32) so demo data is stable across reloads within a session. */
 export function createSeededRandom(seed: number) {
@@ -131,4 +132,32 @@ export function conductLevelBadgeClass(level: HrDisciplinaryLevel): string {
     case 'Suspension':
       return 'border-transparent bg-destructive/15 text-destructive';
   }
+}
+
+/** Removes spaces, dashes and dots and upper-cases an IBAN. */
+export function normalizeIban(v: string): string {
+  return v.replace(/[\s\-.]/g, '').toUpperCase();
+}
+
+/** ISO 13616 mod-97 check; QA IBANs must be exactly 29 characters. */
+export function isValidIban(v: string): boolean {
+  const s = normalizeIban(v);
+  if (s.length < 15 || s.length > 34) return false;
+  if (s.startsWith('QA') && s.length !== 29) return false;
+  const rearranged = s.slice(4) + s.slice(0, 4);
+  let remainder = 0;
+  for (const c of rearranged) {
+    if (c >= '0' && c <= '9') remainder = (remainder * 10 + Number(c)) % 97;
+    else if (c >= 'A' && c <= 'Z') remainder = (remainder * 100 + (c.charCodeAt(0) - 55)) % 97;
+    else return false;
+  }
+  return remainder === 1;
+}
+
+/** Looks up the bank name from the 4-letter bank code of a Qatari IBAN. */
+export function bankFromIban(v: string): string | null {
+  const s = normalizeIban(v);
+  if (!s.startsWith('QA') || s.length < 8) return null;
+  const code = s.slice(4, 8);
+  return QATAR_BANKS.find((b) => b.code === code)?.name ?? null;
 }

@@ -63,6 +63,7 @@ export const freelanceProfilePublicApi = {
       qid: fields.qid.trim() || null,
       qidExpiry: fields.qidExpiry || null,
       residencyType: fields.residencyType || null,
+      salaryPaymentMethod: fields.salaryPaymentMethod || null,
       residencyDocsNote: fields.residencyDocsNote.trim() || null,
       phoneNumber: fields.phoneNumber ? `${fields.phoneCountryCode} ${fields.phoneNumber}`.trim() : '',
       emergencyContactPhone: fields.emergencyContactPhone
@@ -86,6 +87,7 @@ export const freelanceProfilePublicApi = {
       ['cv', files.cv],
       ['employerNocLetter', files.employerNocLetter],
       ['employerEstablishmentCard', files.employerEstablishmentCard],
+      ['sponsorQid', files.sponsorQid],
       ['bankCertificate', files.bankCertificate],
     ];
     for (const [key, file] of singleFiles) {

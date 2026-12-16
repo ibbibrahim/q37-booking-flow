@@ -394,11 +394,19 @@ export function EmployeeDetailPage() {
         {!isPermanent && (
           <DetailSection icon={Landmark} title={t('bankDetails')}>
             <DetailFieldGrid>
-              <DetailField label={t('bankBeneficiaryName')} value={employee.bankBeneficiaryName} important />
-              <DetailField label={t('bankName')} value={employee.bankName} important />
-              <DetailField label={t('bankBranch')} value={employee.bankBranch} important />
-              <DetailField label={t('bankAccountNumber')} value={employee.bankAccountNumber} important />
-              <DetailField label={t('bankIban')} value={employee.bankIban} important />
+              <DetailField
+                label={t('salaryPaymentMethod')}
+                value={employee.salaryPaymentMethod === 'Cheque' ? t('paymentCheque') : employee.salaryPaymentMethod === 'BankTransfer' ? t('paymentBankTransfer') : null}
+              />
+              {employee.salaryPaymentMethod !== 'Cheque' && (
+                <>
+                  <DetailField label={t('bankBeneficiaryName')} value={employee.bankBeneficiaryName} important />
+                  <DetailField label={t('bankName')} value={employee.bankName} important />
+                  <DetailField label={t('bankBranch')} value={employee.bankBranch} important />
+                  <DetailField label={t('bankAccountNumber')} value={employee.bankAccountNumber} important />
+                  <DetailField label={t('bankIban')} value={employee.bankIban} important />
+                </>
+              )}
             </DetailFieldGrid>
           </DetailSection>
         )}

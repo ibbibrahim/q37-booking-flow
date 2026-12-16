@@ -226,7 +226,11 @@ export function FreelanceProfileReviewPage() {
 
                   <div>
                     <p className="text-xs font-semibold text-muted-foreground mb-1">BANK DETAILS</p>
-                    <p className="text-xs">{detail.bankBeneficiaryName ?? '—'} · {detail.bankName ?? '—'} · {detail.bankBranch ?? '—'} · {detail.bankAccountNumber ?? '—'} · {detail.bankIban ?? '—'}</p>
+                    {detail.salaryPaymentMethod === 'Cheque' ? (
+                      <p className="text-xs">Salary paid by cheque (no bank account)</p>
+                    ) : (
+                      <p className="text-xs">{detail.bankBeneficiaryName ?? '—'} · {detail.bankName ?? '—'} · {detail.bankBranch ?? '—'} · {detail.bankAccountNumber ?? '—'} · {detail.bankIban ?? '—'}</p>
+                    )}
                   </div>
 
                   <div>
