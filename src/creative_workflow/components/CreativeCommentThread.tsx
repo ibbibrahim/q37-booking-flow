@@ -219,7 +219,7 @@ export function CreativeCommentThread({
       <CardContent className="space-y-4">
         <div
           ref={scrollRef}
-          className="schedule-cell-scroll max-h-[28rem] min-h-[16rem] overflow-y-auto space-y-3 pr-3"
+          className="schedule-cell-scroll max-h-[60vh] min-h-[12rem] sm:max-h-[28rem] sm:min-h-[16rem] overflow-y-auto space-y-3 pr-3"
         >
           {items.length === 0 ? (
             <p className="text-sm text-muted-foreground">No activity yet. Start the conversation below.</p>
@@ -229,9 +229,9 @@ export function CreativeCommentThread({
                 const who = transitionActor(item.transition);
                 const action = transitionText(item.transition).slice(who.length);
                 return (
-                  <div key={`t-${item.transition.id}`} className="flex items-center gap-3 py-1.5">
-                    <span className="h-px flex-1 bg-gradient-to-r from-transparent to-border" />
-                    <span className="inline-flex max-w-[85%] items-center gap-2 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs shadow-sm">
+                  <div key={`t-${item.transition.id}`} className="flex items-center justify-center gap-3 py-1.5">
+                    <span className="hidden sm:block h-px flex-1 bg-gradient-to-r from-transparent to-border" />
+                    <span className="inline-flex mx-auto max-w-full sm:max-w-[85%] items-center gap-2 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs shadow-sm">
                       <span
                         className={cn('h-2 w-2 shrink-0 rounded-full ring-2 ring-background', transitionDotColor(item.transition))}
                       />
@@ -242,7 +242,7 @@ export function CreativeCommentThread({
                       <span className="text-muted-foreground/50">·</span>
                       <span className="shrink-0 tabular-nums text-muted-foreground/80">{formatRelativeTime(item.at)}</span>
                     </span>
-                    <span className="h-px flex-1 bg-gradient-to-l from-transparent to-border" />
+                    <span className="hidden sm:block h-px flex-1 bg-gradient-to-l from-transparent to-border" />
                   </div>
                 );
               }
@@ -255,8 +255,8 @@ export function CreativeCommentThread({
               return (
                 <div key={`c-${c.id}`} className={cn('flex items-start gap-2.5', isMine && 'justify-end')}>
                   {!isMine && <Avatar name={name} mine={false} />}
-                  <div className={cn('flex max-w-[75%] flex-col gap-1', isMine && 'items-end')}>
-                    <div className="flex items-center gap-1.5 px-0.5 text-xs">
+                  <div className={cn('flex max-w-[88%] sm:max-w-[75%] flex-col gap-1', isMine && 'items-end')}>
+                    <div className="flex flex-wrap items-center gap-1.5 px-0.5 text-xs">
                       <span className="font-semibold text-foreground">{isMine ? 'You' : name}</span>
                       <span className="text-muted-foreground/40">•</span>
                       <span className="text-muted-foreground">{roleLabel}</span>

@@ -537,7 +537,7 @@ export function CreativeRequestDetailPage() {
                 <p className="text-xs font-semibold uppercase tracking-wider text-primary">
                   {CREATIVE_REQUEST_TYPE_LABEL[request.requestType] ?? request.requestType}
                 </p>
-                <h1 dir="auto" className="text-2xl font-bold text-card-foreground mt-1">{request.title}</h1>
+                <h1 dir="auto" className="text-xl sm:text-2xl font-bold text-card-foreground mt-1 [overflow-wrap:anywhere]">{request.title}</h1>
                 <p className="text-sm text-muted-foreground mt-1.5">
                   Created {formatRelativeTime(request.createdAt)} by {request.createdByName || 'Unknown'}
                   <span className="mx-1.5 text-muted-foreground/50">·</span>
@@ -567,14 +567,14 @@ export function CreativeRequestDetailPage() {
 
           {canClaim && (
             <Card className="border-primary/30">
-              <CardContent className="flex items-center justify-between gap-4 pt-6">
+              <CardContent className="flex flex-col items-stretch gap-3 pt-6 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
                 <div>
                   <p className="text-sm font-semibold text-card-foreground">Not claimed yet</p>
                   <p className="text-sm text-muted-foreground">
                     Claim this request before working on it — only you'll be able to mark it complete afterward.
                   </p>
                 </div>
-                <Button onClick={handleClaim} disabled={claiming} className="shrink-0">
+                <Button onClick={handleClaim} disabled={claiming} className="w-full shrink-0 sm:w-auto">
                   <UserCheck className="h-4 w-4 mr-2" />
                   {claiming ? 'Claiming…' : 'Claim & Start Working'}
                 </Button>
@@ -597,7 +597,7 @@ export function CreativeRequestDetailPage() {
           {isImageLibraryType && (
             <Card>
               <CardHeader>
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <CardTitle className="text-base flex items-center gap-2">
                     <ImageIcon className="h-4 w-4" />
                     Vizrt Image Library Names
@@ -621,7 +621,7 @@ export function CreativeRequestDetailPage() {
               </CardHeader>
               <CardContent className="space-y-3">
                 {isClaimedByMe && isOpenForWork && (
-                  <div className="flex items-end gap-2 rounded-lg border border-dashed border-border p-3">
+                  <div className="flex flex-col items-stretch gap-2 rounded-lg border border-dashed border-border p-3 sm:flex-row sm:items-end">
                     <div className="flex-1 space-y-1.5">
                       <Label htmlFor="image-free-text">Free text for a new image</Label>
                       <Input
@@ -631,7 +631,7 @@ export function CreativeRequestDetailPage() {
                         onChange={(e) => setImageFreeText(e.target.value)}
                       />
                     </div>
-                    <Button onClick={handleGenerateImageName} disabled={generatingName} className="shrink-0">
+                    <Button onClick={handleGenerateImageName} disabled={generatingName} className="w-full shrink-0 sm:w-auto">
                       {generatingName ? 'Generating…' : 'Generate'}
                     </Button>
                   </div>
@@ -651,7 +651,7 @@ export function CreativeRequestDetailPage() {
                             type="button"
                             variant="ghost"
                             size="icon"
-                            className="h-7 w-7 shrink-0"
+                            className="h-9 w-9 shrink-0 sm:h-7 sm:w-7"
                             onClick={() => copyToClipboard(toVizrtTitle(n.code))}
                           >
                             <Copy className="h-3.5 w-3.5" />
@@ -661,7 +661,7 @@ export function CreativeRequestDetailPage() {
                               type="button"
                               variant="ghost"
                               size="icon"
-                              className="h-7 w-7 shrink-0 hover:text-destructive"
+                              className="h-9 w-9 shrink-0 sm:h-7 sm:w-7 hover:text-destructive"
                               title="Remove name"
                               disabled={actionBusy}
                               onClick={() => setNameToRemove({ id: n.id, code: n.code })}
@@ -680,7 +680,7 @@ export function CreativeRequestDetailPage() {
 
           {canManageOwnWork && isOpenForWork && (
             <Card>
-              <CardContent className="flex items-center justify-between gap-4 pt-6">
+              <CardContent className="flex flex-col items-stretch gap-3 pt-6 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
                 <p className="text-sm text-muted-foreground">
                   Can't take this on? Release it so another team member can claim it.
                 </p>
@@ -688,7 +688,7 @@ export function CreativeRequestDetailPage() {
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="shrink-0"
+                  className="w-full shrink-0 sm:w-auto"
                   disabled={actionBusy}
                   onClick={() => setConfirmRelease(true)}
                 >
@@ -712,7 +712,7 @@ export function CreativeRequestDetailPage() {
               <CardContent className="space-y-4">
                 {hasEditableDeliverable && (
                   <div className="space-y-1.5">
-                    <div className="flex items-end gap-2">
+                    <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-end">
                       <div className="flex-1 space-y-1.5">
                         <Label htmlFor="delivery-value">
                           {isSocialMediaHeadline ? 'Drive Link or Shared Folder Path' : 'Response Path (share folder)'}
@@ -726,7 +726,7 @@ export function CreativeRequestDetailPage() {
                         />
                       </div>
                       <Button
-                        className="shrink-0"
+                        className="w-full shrink-0 sm:w-auto"
                         onClick={handleSaveDeliverable}
                         disabled={actionBusy || !deliverableValue || deliverableValue === savedDeliverableValue}
                       >
@@ -825,6 +825,7 @@ export function CreativeRequestDetailPage() {
                 <div className="flex flex-wrap gap-2">
                   <Button
                     variant="outline"
+                    className="flex-1 sm:flex-none"
                     disabled={actionBusy}
                     onClick={() => navigate(`/creative-requests/${requestId}/edit`)}
                   >
@@ -833,7 +834,7 @@ export function CreativeRequestDetailPage() {
                   </Button>
                   <Button
                     variant="outline"
-                    className="text-destructive hover:text-destructive"
+                    className="flex-1 sm:flex-none text-destructive hover:text-destructive"
                     disabled={actionBusy}
                     onClick={() => setReasonAction('cancel')}
                   >
@@ -1333,14 +1334,14 @@ function SpecRow({
 }) {
   if (!value) return null;
   return (
-    <p className="text-sm leading-relaxed">
+    <p className="text-sm leading-relaxed min-w-0 break-words">
       <span className="font-semibold text-card-foreground">{label}:</span>{' '}
       {link && isSafeHttpUrl(value) ? (
-        <a href={value} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline font-medium">
+        <a href={value} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline font-medium break-all">
           {value}
         </a>
       ) : (
-        <span dir="auto" className={emphasis ? 'font-semibold text-card-foreground' : 'text-card-foreground'}>{value}</span>
+        <span dir="auto" className={emphasis ? 'font-semibold text-card-foreground [overflow-wrap:anywhere]' : 'text-card-foreground [overflow-wrap:anywhere]'}>{value}</span>
       )}
     </p>
   );
@@ -1359,12 +1360,12 @@ function SubsectionList({ label = 'Sections', children }: { label?: string; chil
 
 function Subsection({ index, title, children }: { index: number; title?: string; children: ReactNode }) {
   return (
-    <div className="rounded-lg border border-border bg-muted/30 p-3.5">
-      <div className="flex items-center gap-2 mb-2.5">
-        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[11px] font-semibold text-primary">
+    <div className="rounded-lg border border-border bg-muted/30 p-3.5 min-w-0">
+      <div className="flex items-start gap-2 mb-2.5">
+        <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[11px] font-semibold text-primary">
           {index + 1}
         </span>
-        <p dir="auto" className="text-sm font-medium text-card-foreground">{title || `Item ${index + 1}`}</p>
+        <p dir="auto" className="min-w-0 text-sm font-medium text-card-foreground [overflow-wrap:anywhere]">{title || `Item ${index + 1}`}</p>
       </div>
       {children}
     </div>

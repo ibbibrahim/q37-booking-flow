@@ -198,7 +198,7 @@ function FreelanceProfileFormContent() {
   // A token means this is a brand-new candidate arriving via a New
   // Freelancer Hiring link — not hired yet, so employer/bank details (which
   // only make sense for someone already working) don't apply here. The
-  // no-token route (/freelance-profile) is for existing freelancers
+  // no-token route (/employee-profile) is for existing staff
   // updating their own full profile, where these still show.
   const isPreHireCandidate = Boolean(hiringRequestToken);
 
@@ -513,7 +513,8 @@ function FreelanceProfileFormContent() {
         </div>
 
         <div>
-          <h1 className="text-2xl font-bold text-foreground">{isPreHireCandidate ? 'Candidate Hiring Form' : 'Freelancer Profile Form'}</h1>
+          <h1 className="text-2xl font-bold text-foreground">{isPreHireCandidate ? 'Job Application Form' : 'Employee Information Form'}</h1>
+          <p className="text-lg font-semibold text-foreground mt-0.5" dir="rtl" lang="ar">{isPreHireCandidate ? 'استمارة طلب التوظيف' : 'نموذج بيانات الموظف'}</p>
           <p className="text-sm text-muted-foreground mt-1">
             Complete each section fully before moving to the next — every field is required, unless marked optional.
             {submittedCount > 0 && <span className="ml-1 font-medium text-foreground">{submittedCount} submitted this session.</span>}

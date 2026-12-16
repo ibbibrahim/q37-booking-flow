@@ -1,4 +1,4 @@
-import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation, useParams } from 'react-router-dom';
 import { useAuth } from './contexts/AuthContext';
 import { PageHeaderProvider } from './contexts/PageHeaderContext';
 import { Login } from './components/Login';
@@ -66,6 +66,12 @@ import { CreativeRequestDetailPage } from './creative_workflow/components/Creati
 import { CreativeProgramsScreensAdminPage } from './creative_workflow/components/CreativeProgramsScreensAdminPage';
 
 const ENGINEERING_ROLES = ['BIT', 'CR', 'NOC', 'Admin'];
+
+// Candidate links emailed before the rename used /freelance-profile/:token.
+function LegacyCandidateLinkRedirect() {
+  const { token } = useParams<{ token: string }>();
+  return <Navigate to={`/apply/${token ?? ''}`} replace />;
+}
 
 function App() {
   const { isAuthenticated, user, isLoading } = useAuth();
@@ -140,11 +146,15 @@ function App() {
       {/** ROTA PUBLIC (no auth) */}
       <Route path="/rota/public/:uuid" element={<PublicRotaPage />} />
 
-      {/** FREELANCE PROFILE FORM (no auth) — every existing/new freelancer
-          fills this in themselves (or the coordinator fills it on their
-          behalf from documents sent over email/WhatsApp/etc.). No login. */}
-      <Route path="/freelance-profile" element={<FreelanceProfileFormPage />} />
-      <Route path="/freelance-profile/:token" element={<FreelanceProfileFormPage />} />
+      {/** PUBLIC PROFILE FORM (no auth). /apply/:token is the candidate link
+          HR sends from a hiring request; /employee-profile is for existing
+          staff updating their own details (or the coordinator filling it on
+          their behalf). No login. The old /freelance-profile paths redirect
+          so links already sent by email keep working. */}
+      <Route path="/employee-profile" element={<FreelanceProfileFormPage />} />
+      <Route path="/apply/:token" element={<FreelanceProfileFormPage />} />
+      <Route path="/freelance-profile" element={<Navigate to="/employee-profile" replace />} />
+      <Route path="/freelance-profile/:token" element={<LegacyCandidateLinkRedirect />} />
 
       {/** MAIN WRAPPER */}
       <Route

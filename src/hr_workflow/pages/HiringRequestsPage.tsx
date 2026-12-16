@@ -615,7 +615,7 @@ function DetailModal({ detail, loading, isHRAdmin, isDepartmentCoordinator, busy
 
   const copyLink = () => {
     if (!detail?.linkToken) return;
-    const url = `${window.location.origin}/freelance-profile/${detail.linkToken}`;
+    const url = `${window.location.origin}/apply/${detail.linkToken}`;
     navigator.clipboard.writeText(url);
     showToast('Link copied — forward it to the candidate.', 'success');
   };
@@ -722,7 +722,7 @@ function DetailModal({ detail, loading, isHRAdmin, isDepartmentCoordinator, busy
           {detail.linkToken && !detail.freelanceProfileSubmissionId && (
             <ActionBlock title="Candidate link — forward this to the candidate">
               <div className="flex items-center gap-2">
-                <Input readOnly value={`${window.location.origin}/freelance-profile/${detail.linkToken}`} className="text-xs" />
+                <Input readOnly value={`${window.location.origin}/apply/${detail.linkToken}`} className="text-xs" />
                 <Button size="sm" variant="outline" onClick={copyLink}><Copy size={14} /></Button>
               </div>
               {detail.linkExpiresAt && <p className="text-xs text-muted-foreground mt-1">Expires {formatDate(detail.linkExpiresAt)}</p>}
