@@ -10,6 +10,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
+import { formatFileSize } from '@/lib/formatFileSize';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { CountryCodeSelect } from '../components/CountryCodeSelect';
 import { CountrySelect, NationalitySelect } from '../components/CountrySelect';
@@ -131,9 +132,12 @@ function Req() {
 }
 
 function FileInputButton({
-  label, docName, file, onSelect, accept = 'image/jpeg,image/png,image/webp,application/pdf', disabled, error,
+  label, docName, file, onSelect, accept = 'image/jpeg,image/png,image/webp,application/pdf', disabled, error, buttonText, buttonClassName,
 }: {
   label: string; docName?: string; file: File | null; onSelect: (file: File | null) => void; accept?: string; disabled?: boolean; error?: boolean;
+  /** Fixed button text (e.g. "Change CV") instead of the file name once a file is chosen. */
+  buttonText?: string;
+  buttonClassName?: string;
 }) {
   const ref = useRef<HTMLInputElement>(null);
   const { showToast } = useToast();
@@ -161,26 +165,141 @@ function FileInputButton({
         size="sm"
         onClick={() => ref.current?.click()}
         disabled={disabled}
-        className={cn('gap-1.5 max-w-full', ((error && !file) || sizeError) && 'border-destructive text-destructive ring-1 ring-destructive/40')}
+        className={cn('gap-1.5 max-w-full', buttonClassName, ((error && !file) || sizeError) && 'border-destructive text-destructive ring-1 ring-destructive/40')}
       >
-        <UploadCloud size={14} />
-        <span className="truncate">{file ? file.name : label}</span>
+        <UploadCloud size={buttonClassName ? 13 : 14} />
+        <span className="truncate">{buttonText ?? (file ? file.name : label)}</span>
       </Button>
       {sizeError && <p className="mt-1 max-w-xs text-xs font-medium text-destructive">{sizeError}</p>}
     </div>
   );
 }
 
-function FileThumb({ file, alt }: { file: File; alt: string }) {
-  const isImage = file.type.startsWith('image/');
-  const url = useMemo(() => (isImage ? URL.createObjectURL(file) : null), [file, isImage]);
-  useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
-  return url ? (
-    <img src={url} alt={alt} className="shrink-0 w-28 max-h-40 rounded-md border border-border object-contain bg-muted" />
-  ) : (
-    <div className="shrink-0 w-28 h-20 rounded-md border border-border bg-muted flex flex-col items-center justify-center gap-1 px-2">
-      <FileText size={20} className="text-muted-foreground" />
-      <span className="text-[10px] text-muted-foreground truncate max-w-full">{file.name}</span>
+/**
+ * Renders a preview of an uploaded CV / photo inside a fixed frame: images
+ * as-is, PDFs as their first page (pdf.js, loaded only when needed), other
+ * files (Word) as a type badge. Clicking the frame opens the file.
+ */
+function UploadPreviewFrame({ file, variant, error }: { file: File | null; variant: 'document' | 'photo'; error?: boolean }) {
+  const [pdfPage, setPdfPage] = useState<string | null>(null);
+  const [rendering, setRendering] = useState(false);
+  const fileUrl = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
+  useEffect(() => () => { if (fileUrl) URL.revokeObjectURL(fileUrl); }, [fileUrl]);
+
+  const isImage = !!file && file.type.startsWith('image/');
+  const isPdf = !!file && (file.type === 'application/pdf' || /\.pdf$/i.test(file.name));
+
+  useEffect(() => {
+    setPdfPage(null);
+    if (!file || !isPdf) return;
+    let cancelled = false;
+    let pageUrl: string | null = null;
+    setRendering(true);
+    (async () => {
+      try {
+        const pdfjsLib = await import('pdfjs-dist');
+        const { default: workerUrl } = await import('pdfjs-dist/build/pdf.worker.min.mjs?url');
+        pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
+        const doc = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+        const page = await doc.getPage(1);
+        const base = page.getViewport({ scale: 1 });
+        const viewport = page.getViewport({ scale: 320 / base.width });
+        const canvas = document.createElement('canvas');
+        canvas.width = viewport.width;
+        canvas.height = viewport.height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        await page.render({ canvas, canvasContext: ctx, viewport }).promise;
+        const blob: Blob | null = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+        if (cancelled || !blob) return;
+        pageUrl = URL.createObjectURL(blob);
+        setPdfPage(pageUrl);
+      } catch {
+        // Unreadable / protected PDF — the frame falls back to the type badge.
+      } finally {
+        if (!cancelled) setRendering(false);
+      }
+    })();
+    return () => { cancelled = true; if (pageUrl) URL.revokeObjectURL(pageUrl); };
+  }, [file, isPdf]);
+
+  const previewSrc = isImage ? fileUrl : pdfPage;
+  const ext = file?.name.includes('.') ? file.name.split('.').pop()?.toUpperCase() : null;
+
+  return (
+    <button
+      type="button"
+      onClick={() => { if (fileUrl) window.open(fileUrl, '_blank', 'noopener'); }}
+      disabled={!file}
+      title={file ? 'Open file' : undefined}
+      className={cn(
+        'relative flex h-[4.5rem] w-14 shrink-0 items-center justify-center overflow-hidden rounded-md border bg-muted/40',
+        file ? 'border-border bg-card shadow-sm transition-shadow hover:shadow-md cursor-pointer' : 'border-dashed border-border cursor-default',
+        error && !file && 'border-destructive',
+      )}
+    >
+      {previewSrc ? (
+        <img
+          src={previewSrc}
+          alt={variant === 'photo' ? 'Photograph preview' : 'CV first page'}
+          className={cn('h-full w-full', variant === 'photo' ? 'object-cover' : cn('object-contain bg-card', !isImage && 'object-top'))}
+        />
+      ) : file && rendering ? (
+        <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+      ) : file ? (
+        <div className="flex flex-col items-center gap-1">
+          <FileText size={18} className="text-primary" />
+          {ext && <span className="text-[9px] font-semibold tracking-wide text-primary">{ext}</span>}
+        </div>
+      ) : variant === 'photo' ? (
+        <User size={22} className="text-muted-foreground/50" />
+      ) : (
+        <FileText size={22} className="text-muted-foreground/50" />
+      )}
+    </button>
+  );
+}
+
+/** Compact upload tile (CV / photo / passport): small preview, title, file name or hint, Upload/Replace. */
+function ProfileUploadCard({
+  title, hint, variant, required = true, file, onSelect, accept, disabled, error,
+}: {
+  title: string; hint: string; variant: 'document' | 'photo'; required?: boolean; file: File | null;
+  onSelect: (file: File | null) => void; accept?: string; disabled?: boolean; error?: boolean;
+}) {
+  const missing = error && !file;
+  return (
+    <div className={cn('flex min-w-0 items-center gap-3 rounded-lg border bg-card p-3', missing ? 'border-destructive' : 'border-border')}>
+      <UploadPreviewFrame file={file} variant={variant} error={error} />
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-medium text-foreground">
+          {title} {required ? <Req /> : <span className="text-xs font-normal text-muted-foreground">(optional)</span>}
+        </p>
+        {file ? (
+          <p className="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-foreground" title={file.name}>
+            <CheckCircle2 size={12} className="shrink-0 text-success" />
+            <span className="truncate">{file.name}</span>
+            <span className="shrink-0 text-muted-foreground">· {formatFileSize(file.size)}</span>
+          </p>
+        ) : (
+          <p className={cn('mt-0.5 truncate text-xs', missing ? 'font-medium text-destructive' : 'text-muted-foreground')}>
+            {missing ? 'Required' : hint}
+          </p>
+        )}
+        <div className="mt-2">
+          <FileInputButton
+            label="Upload"
+            docName={title}
+            buttonText={file ? 'Replace' : 'Upload'}
+            buttonClassName="h-7 px-2.5 text-xs"
+            file={file}
+            onSelect={(f) => { if (f) onSelect(f); }}
+            accept={accept}
+            disabled={disabled}
+            error={error}
+          />
+        </div>
+      </div>
     </div>
   );
 }
@@ -218,8 +337,6 @@ function FreelanceProfileFormContent() {
   const [certificates, setCertificates] = useState<FreelanceProfileCertificateDraft[]>([{ title: '', file: null }]);
 
   const [qidPreview, setQidPreview] = useState<string | null>(null);
-  // Object URL for an image passport copy (PDFs show a file card instead).
-  const [passportPreview, setPassportPreview] = useState<string | null>(null);
   const [scanningQid, setScanningQid] = useState(false);
   const [qidScanResult, setQidScanResult] = useState<HrQidScanResult | null>(null);
 
@@ -250,7 +367,6 @@ function FreelanceProfileFormContent() {
     setExperience([{ companyName: '', country: '', jobTitle: '', file: null }]);
     setCertificates([{ title: '', file: null }]);
     setQidPreview((prev) => { if (prev) URL.revokeObjectURL(prev); return null; });
-    setPassportPreview((prev) => { if (prev) URL.revokeObjectURL(prev); return null; });
     setQidScanResult(null);
     setBankScanApplied(false);
     setBankScanWarnings([]);
@@ -269,14 +385,6 @@ function FreelanceProfileFormContent() {
     setQidPreview((prev) => {
       if (prev) URL.revokeObjectURL(prev);
       return file ? URL.createObjectURL(file) : null;
-    });
-  };
-
-  const handlePassportFileSelect = (file: File | null) => {
-    setFile('passportImage', file);
-    setPassportPreview((prev) => {
-      if (prev) URL.revokeObjectURL(prev);
-      return file && file.type.startsWith('image/') ? URL.createObjectURL(file) : null;
     });
   };
 
@@ -367,7 +475,9 @@ function FreelanceProfileFormContent() {
 
       setFields((prev) => {
         const next = { ...prev };
-        if (result.beneficiaryName && !prev.bankBeneficiaryName.trim()) { next.bankBeneficiaryName = result.beneficiaryName; }
+        // Never overwrite a name already entered; prefer the name as the bank
+        // printed it, else fall back to the Full Name from Personal Info.
+        if (!prev.bankBeneficiaryName.trim()) { next.bankBeneficiaryName = result.beneficiaryName?.trim() || prev.fullNameEn.trim(); }
         if (result.bankName) { next.bankName = result.bankName; }
         if (result.branch) { next.bankBranch = result.branch; }
         if (result.accountNumber) { next.bankAccountNumber = result.accountNumber; }
@@ -489,6 +599,14 @@ function FreelanceProfileFormContent() {
   // between tabs freely. Re-enable by restoring the block that early-returns
   // when TAB_VALIDATORS[activeTab]() fails before advancing.
   const handleTabChange = (next: string) => {
+    // People may fill the tabs out of order — if Full Name was entered after
+    // choosing Bank transfer, pre-fill the beneficiary when they come back.
+    if (next === 'bank') {
+      setFields((prev) =>
+        prev.salaryPaymentMethod === 'BankTransfer' && !prev.bankBeneficiaryName.trim() && prev.fullNameEn.trim()
+          ? { ...prev, bankBeneficiaryName: prev.fullNameEn.trim() }
+          : prev);
+    }
     setActiveTab(next as TabKey);
   };
 
@@ -582,15 +700,35 @@ function FreelanceProfileFormContent() {
 
             {/* ============ 1. PERSONAL INFORMATION ============ */}
             <TabsContent value="personal" className="mt-6 space-y-6">
-              <div className="flex flex-wrap gap-6">
-                <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-                  {files.cv && <FileThumb file={files.cv} alt="CV preview" />}
-                  <FileInputButton label="Upload updated CV *" file={files.cv} onSelect={(f) => setFile('cv', f)} disabled={submitting} error={showErrors.personal && personalMissing.cv} />
-                </div>
-                <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-                  {files.photo && <FileThumb file={files.photo} alt="Photo preview" />}
-                  <FileInputButton label="Upload passport-size photograph *" file={files.photo} onSelect={(f) => setFile('photo', f)} disabled={submitting} error={showErrors.personal && personalMissing.photo} />
-                </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <ProfileUploadCard
+                  title="Updated CV"
+                  hint="PDF or image · max 15 MB"
+                  variant="document"
+                  file={files.cv}
+                  onSelect={(f) => setFile('cv', f)}
+                  disabled={submitting}
+                  error={showErrors.personal && personalMissing.cv}
+                />
+                <ProfileUploadCard
+                  title="Photograph"
+                  hint="Passport-size, plain background"
+                  variant="photo"
+                  file={files.photo}
+                  onSelect={(f) => setFile('photo', f)}
+                  disabled={submitting}
+                  error={showErrors.personal && personalMissing.photo}
+                />
+                <ProfileUploadCard
+                  title="Passport copy"
+                  hint="Photo page · PDF or image"
+                  variant="document"
+                  required={noQid}
+                  file={files.passportImage}
+                  onSelect={(f) => setFile('passportImage', f)}
+                  disabled={submitting}
+                  error={showErrors.personal && personalMissing.passportImage}
+                />
               </div>
 
               {!noQid && (
@@ -623,28 +761,6 @@ function FreelanceProfileFormContent() {
                 <Checkbox checked={noQid} onCheckedChange={(v) => handleNoQidChange(v === true)} disabled={submitting} />
                 <span className="text-sm font-semibold text-foreground">I don't have a Qatar ID yet</span>
               </label>
-
-              <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-                {files.passportImage && (
-                  passportPreview ? (
-                    <img src={passportPreview} alt="Passport copy preview" className="shrink-0 w-28 max-h-40 rounded-md border border-border object-contain bg-muted" />
-                  ) : (
-                    <div className="shrink-0 w-28 h-20 rounded-md border border-border bg-muted flex flex-col items-center justify-center gap-1 px-2">
-                      <FileText size={20} className="text-muted-foreground" />
-                      <span className="text-[10px] text-muted-foreground truncate max-w-full">{files.passportImage.name}</span>
-                    </div>
-                  )
-                )}
-                <div>
-                  <FileInputButton
-                    label={noQid ? 'Upload passport copy *' : 'Upload passport copy (optional)'}
-                    file={files.passportImage}
-                    onSelect={handlePassportFileSelect}
-                    disabled={submitting}
-                    error={showErrors.personal && personalMissing.passportImage}
-                  />
-                </div>
-              </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
