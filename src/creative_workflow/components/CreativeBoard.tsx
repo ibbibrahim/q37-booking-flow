@@ -20,9 +20,15 @@ interface BoardColumnConfig {
   tone: Tone;
 }
 
-/** Lifecycle order: Submitted -> (NeedsRevision <-> Submitted) -> Completed -> Approved (terminal); Cancelled last. */
+/** Lifecycle order: Submitted -> InProgress (claimed) -> (NeedsRevision <-> Submitted/InProgress) -> Completed -> Approved (terminal); Cancelled last. */
 const BOARD_COLUMNS: BoardColumnConfig[] = [
   { id: 'submitted', title: 'Submitted', status: CREATIVE_REQUEST_STATUS.Submitted, tone: STATUS_TONES.Submitted },
+  {
+    id: 'in-progress',
+    title: CREATIVE_STATUS_LABEL.InProgress,
+    status: CREATIVE_REQUEST_STATUS.InProgress,
+    tone: STATUS_TONES.InProgress,
+  },
   {
     id: 'needs-revision',
     title: CREATIVE_STATUS_LABEL.NeedsRevision,
@@ -116,6 +122,7 @@ function CreativeBoardCard({
             {formatDistanceToNowStrict(created, { addSuffix: true })}
           </span>
           {request.createdByName && <UserAvatar name={request.createdByName} size="sm" tooltip />}
+          {request.claimedByName && <UserAvatar name={request.claimedByName} size="sm" tooltip />}
         </>
       }
     />

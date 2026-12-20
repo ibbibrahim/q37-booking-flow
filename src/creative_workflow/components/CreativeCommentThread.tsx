@@ -49,15 +49,15 @@ function transitionActor(t: CreativeRequestTransition): string {
 function transitionText(t: CreativeRequestTransition): string {
   const who = transitionActor(t);
   if (!t.fromStatus) return `${who} submitted this request`;
-  // The backend writes claim, release, edit and delivery-fix events as same-status transitions
+  // Claim and release are told apart only by the comment the backend writes
+  // (CreativeRequestService.cs); they may or may not change the status, so check them first.
+  if (t.comment === 'Claimed and started working.') return `${who} claimed and started working`;
+  if (t.comment === 'Released claim.') return `${who} released the claim`;
+  // The backend writes edit and delivery-fix events as same-status transitions
   // (FromStatus === ToStatus) — there's no real status change — and tells them apart only by the
   // comment it writes (CreativeRequestService.cs), so match on those exact strings.
   if (t.fromStatus === t.toStatus) {
     switch (t.comment) {
-      case 'Claimed and started working.':
-        return `${who} claimed and started working`;
-      case 'Released claim.':
-        return `${who} released the claim`;
       case 'Request details edited.':
         return `${who} edited the request details`;
       case 'Updated drive link.':
@@ -68,8 +68,12 @@ function transitionText(t: CreativeRequestTransition): string {
         return `${who} updated the request${t.comment ? `: ${t.comment}` : ''}`;
     }
   }
-  // Reopen: the only Completed -> Submitted transition; the comment is the requester's reason.
-  if (t.fromStatus === CREATIVE_REQUEST_STATUS.Completed && t.toStatus === CREATIVE_REQUEST_STATUS.Submitted) {
+  // Reopen: the only Completed -> Submitted/InProgress transition (InProgress when the claim is kept);
+  // the comment is the requester's reason.
+  if (
+    t.fromStatus === CREATIVE_REQUEST_STATUS.Completed &&
+    (t.toStatus === CREATIVE_REQUEST_STATUS.Submitted || t.toStatus === CREATIVE_REQUEST_STATUS.InProgress)
+  ) {
     return `${who} reopened the request${t.comment ? `: ${t.comment}` : ''}`;
   }
   switch (t.toStatus) {
@@ -92,6 +96,8 @@ function transitionText(t: CreativeRequestTransition): string {
 function transitionDotColor(t: CreativeRequestTransition): string {
   if (t.fromStatus && t.fromStatus === t.toStatus) return 'bg-primary';
   switch (t.toStatus) {
+    case CREATIVE_REQUEST_STATUS.InProgress:
+      return 'bg-indigo-500';
     case CREATIVE_REQUEST_STATUS.Completed:
       return 'bg-blue-500';
     case CREATIVE_REQUEST_STATUS.Approved:

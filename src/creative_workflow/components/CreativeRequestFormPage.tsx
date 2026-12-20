@@ -177,6 +177,7 @@ export function CreativeRequestFormPage() {
 
     const isOpen =
       editRequest.status === CREATIVE_REQUEST_STATUS.Submitted ||
+      editRequest.status === CREATIVE_REQUEST_STATUS.InProgress ||
       editRequest.status === CREATIVE_REQUEST_STATUS.NeedsRevision;
     const isOwnerOrAdmin = roles.includes('Admin') || editRequest.createdBy === user?.id;
     if (!isOwnerOrAdmin || !isOpen) {

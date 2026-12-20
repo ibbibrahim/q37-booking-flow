@@ -75,6 +75,7 @@ import {
 
 const statusColors: Record<string, string> = {
   Submitted: 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400',
+  InProgress: 'bg-indigo-100 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-400',
   Completed: 'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400',
   NeedsRevision: 'bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400',
   Approved: 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400',
@@ -83,6 +84,7 @@ const statusColors: Record<string, string> = {
 
 const statusDotColors: Record<string, string> = {
   Submitted: 'bg-amber-500',
+  InProgress: 'bg-indigo-500',
   Completed: 'bg-blue-500',
   NeedsRevision: 'bg-red-500',
   Approved: 'bg-green-500',
@@ -238,7 +240,9 @@ export function CreativeRequestDetailPage() {
       : 'OneMonth';
   const imageValidityMonths = IMAGE_VALIDITY_MONTHS[imageValidity];
   const isOpenForWork =
-    request.status === CREATIVE_REQUEST_STATUS.Submitted || request.status === CREATIVE_REQUEST_STATUS.NeedsRevision;
+    request.status === CREATIVE_REQUEST_STATUS.Submitted ||
+    request.status === CREATIVE_REQUEST_STATUS.InProgress ||
+    request.status === CREATIVE_REQUEST_STATUS.NeedsRevision;
   const isClaimedByMe = request.claimedBy != null && request.claimedBy === user?.id;
   const isClaimedByOther = request.claimedBy != null && !isClaimedByMe;
   const canClaim = canFulfillThis && isOpenForWork && request.claimedBy == null;

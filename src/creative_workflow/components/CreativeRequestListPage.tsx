@@ -43,6 +43,7 @@ const PAGINATION_STORAGE_KEY = 'creative-request-list';
 const STATUS_OPTIONS = [
   'All',
   CREATIVE_REQUEST_STATUS.Submitted,
+  CREATIVE_REQUEST_STATUS.InProgress,
   CREATIVE_REQUEST_STATUS.Completed,
   CREATIVE_REQUEST_STATUS.NeedsRevision,
   CREATIVE_REQUEST_STATUS.Approved,
@@ -51,7 +52,7 @@ const STATUS_OPTIONS = [
 
 const headClass = 'h-10 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground';
 const GRID_CLASS =
-  'min-w-[1000px] [&_th]:border-r [&_td]:border-r [&_th]:border-border/70 [&_td]:border-border/70 [&_th:last-child]:border-r-0 [&_td:last-child]:border-r-0';
+  'min-w-[1180px] [&_th]:border-r [&_td]:border-r [&_th]:border-border/70 [&_td]:border-border/70 [&_th:last-child]:border-r-0 [&_td:last-child]:border-r-0';
 
 const VIEW_MODE_STORAGE_KEY = 'creative-view-mode';
 type ViewMode = ViewToggleValue;
@@ -323,24 +324,25 @@ export function CreativeRequestListPage() {
                 <TableHead className={cn(headClass, 'w-[110px]')}>Priority</TableHead>
                 <TableHead className={cn(headClass, 'w-[170px]')}>Air date</TableHead>
                 <TableHead className={cn(headClass, 'w-[200px]')}>Requested by</TableHead>
+                <TableHead className={cn(headClass, 'w-[200px]')}>Claimed by</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {isLoading ? (
                 <TableRow className="hover:bg-transparent">
-                  <TableCell colSpan={7} className="py-16 text-center">
+                  <TableCell colSpan={8} className="py-16 text-center">
                     <div className="inline-block h-8 w-8 animate-spin rounded-full border-4 border-solid border-primary border-r-transparent" />
                   </TableCell>
                 </TableRow>
               ) : isError ? (
                 <TableRow className="hover:bg-transparent">
-                  <TableCell colSpan={7} className="py-16 text-center text-destructive">
+                  <TableCell colSpan={8} className="py-16 text-center text-destructive">
                     Could not load requests. Check your connection and try again.
                   </TableCell>
                 </TableRow>
               ) : items.length === 0 ? (
                 <TableRow className="hover:bg-transparent">
-                  <TableCell colSpan={7} className="py-16 text-center text-muted-foreground">
+                  <TableCell colSpan={8} className="py-16 text-center text-muted-foreground">
                     No requests found.
                   </TableCell>
                 </TableRow>
@@ -382,6 +384,16 @@ export function CreativeRequestListPage() {
                         </div>
                       ) : (
                         <span className="text-muted-foreground/50">—</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="py-3">
+                      {r.claimedByName ? (
+                        <div className="flex items-center gap-2">
+                          <UserAvatar name={r.claimedByName} />
+                          <span className="truncate text-sm">{r.claimedByName}</span>
+                        </div>
+                      ) : (
+                        <span className="text-xs text-muted-foreground/60">Unclaimed</span>
                       )}
                     </TableCell>
                   </TableRow>

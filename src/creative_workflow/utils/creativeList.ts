@@ -4,6 +4,7 @@ import type { Tone } from '@/lib/tone';
 
 export const STATUS_TONES: Record<string, Tone> = {
   Submitted: 'warning',
+  InProgress: 'primary',
   Completed: 'info',
   NeedsRevision: 'destructive',
   Approved: 'success',
@@ -13,6 +14,7 @@ export const STATUS_TONES: Record<string, Tone> = {
 /** Display-only labels; the raw status values are what the API sends and receives. */
 export const CREATIVE_STATUS_LABEL: Record<string, string> = {
   Submitted: 'Submitted',
+  InProgress: 'In Progress',
   Completed: 'Completed',
   NeedsRevision: 'Needs Revision',
   Approved: 'Approved',

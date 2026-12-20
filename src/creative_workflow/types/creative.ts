@@ -65,6 +65,7 @@ export const CREATIVE_LEAD_TIME_HOURS: Partial<Record<CreativeRequestType, numbe
 
 export const CREATIVE_REQUEST_STATUS = {
   Submitted: 'Submitted',
+  InProgress: 'InProgress',
   Completed: 'Completed',
   Approved: 'Approved',
   NeedsRevision: 'NeedsRevision',
