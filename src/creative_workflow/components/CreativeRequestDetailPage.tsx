@@ -72,6 +72,7 @@ import {
   type VideoWallPresentationData,
   scheduleLabelsFor,
 } from '../types/creative';
+import { cn } from '@/lib/utils';
 
 const statusColors: Record<string, string> = {
   Submitted: 'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400',
@@ -505,7 +506,7 @@ export function CreativeRequestDetailPage() {
                     </p>
                   )}
                   {cancelTransition?.comment && (
-                    <p dir="auto" className="text-sm text-card-foreground break-words">{cancelTransition.comment}</p>
+                    <p dir="auto" className="whitespace-pre-wrap text-sm text-card-foreground break-words">{cancelTransition.comment}</p>
                   )}
                 </div>
               </CardContent>
@@ -1226,7 +1227,7 @@ function TypeSpecificDetails({
             <SubsectionList>
               {d.sections.map((s, i) => (
                 <Subsection key={i} index={i} title={s.title}>
-                  <p dir="auto" className="text-sm text-muted-foreground">{s.description}</p>
+                  <p dir="auto" className="whitespace-pre-wrap text-sm text-muted-foreground [overflow-wrap:anywhere]">{s.description}</p>
                   <div className="flex flex-wrap gap-3">
                     {s.image && <ImageThumb label="Image" file={s.image} />}
                     {s.images?.map((img, j) => <ImageThumb key={j} label="Image" file={img} />)}
@@ -1350,7 +1351,17 @@ function SpecRow({
           {value}
         </a>
       ) : (
-        <span dir="auto" className={emphasis ? 'font-semibold text-card-foreground [overflow-wrap:anywhere]' : 'text-card-foreground [overflow-wrap:anywhere]'}>{value}</span>
+        <span
+          dir="auto"
+          className={cn(
+            'whitespace-pre-wrap text-card-foreground [overflow-wrap:anywhere]',
+            emphasis && 'font-semibold',
+            // Multi-line text starts below its label so every line shares the same left edge.
+            value.includes('\n') && 'block',
+          )}
+        >
+          {value}
+        </span>
       )}
     </p>
   );
@@ -1374,7 +1385,7 @@ function Subsection({ index, title, children }: { index: number; title?: string;
         <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[11px] font-semibold text-primary">
           {index + 1}
         </span>
-        <p dir="auto" className="min-w-0 text-sm font-medium text-card-foreground [overflow-wrap:anywhere]">{title || `Item ${index + 1}`}</p>
+        <p dir="auto" className="min-w-0 whitespace-pre-wrap text-sm font-medium text-card-foreground [overflow-wrap:anywhere]">{title || `Item ${index + 1}`}</p>
       </div>
       {children}
     </div>

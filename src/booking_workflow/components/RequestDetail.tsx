@@ -723,7 +723,7 @@ export const RequestDetail: React.FC = () => {
                       <FileText className="h-4 w-4 text-amber-500" />
                       Notes from Requester
                     </h3>
-                    <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-lg p-3 text-sm text-amber-900 dark:text-amber-100">
+                    <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-lg p-3 text-sm text-amber-900 dark:text-amber-100 whitespace-pre-wrap">
                       {request.notes}
                     </div>
                   </div>
