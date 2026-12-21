@@ -116,6 +116,13 @@ export interface CallSheetRequest {
     displayName: string | null;
     email: string | null;
   } | null;
+  editorUserIds?: number[];
+  editors?: {
+    id: number;
+    username: string;
+    displayName: string | null;
+    email: string | null;
+  }[];
 }
 
 // -----------------------------

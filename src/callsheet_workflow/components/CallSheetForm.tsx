@@ -127,7 +127,7 @@ function resolveShootTypeState(data: Pick<CallSheetRequest, 'shootType' | 'locat
 interface CallSheetFormProps {
   onSubmit: (data: Partial<CallSheetRequest>) => void;
   initialCallSheet?: CallSheetRequest;
-  mode?: 'create' | 'edit' | 'technicalStore';
+  mode?: 'create' | 'edit' | 'technicalStore' | 'crewEquipment';
 }
 
 export const CallSheetForm: React.FC<CallSheetFormProps> = ({ onSubmit, initialCallSheet, mode = 'create' }) => {
@@ -142,11 +142,15 @@ export const CallSheetForm: React.FC<CallSheetFormProps> = ({ onSubmit, initialC
   const editData = location.state?.editData;
   const duplicateData = location.state?.duplicateData;
   const isEditMode = mode === 'edit';
+  /** Editors (not creator/admin) may only change crew + equipment; all other details are locked. */
+  const isCrewEquipmentMode = mode === 'crewEquipment';
+  const isEditLike = isEditMode || isCrewEquipmentMode;
   /** When editing, exclude this callsheet from availability so its own reservations count toward free stock. */
   const excludeCallsheetIdForAvailability =
-    isEditMode && editData?.id != null ? editData.id : initialCallSheet?.id;
+    isEditLike && editData?.id != null ? editData.id : initialCallSheet?.id;
   const isDuplicateMode = !!duplicateData;
   const isTechnicalStoreMode = mode === 'technicalStore';
+  const lockDetails = isTechnicalStoreMode || isCrewEquipmentMode;
   const hasCallSheetRole = user?.roles?.includes('CallSheet') || false;
 
   const [formData, setFormData] = useState({
@@ -213,7 +217,7 @@ export const CallSheetForm: React.FC<CallSheetFormProps> = ({ onSubmit, initialC
   // Initialize form with existing data if provided
   useEffect(() => {
     // Priority: editData > duplicateData > initialCallSheet
-    if (editData && isEditMode) {
+    if (editData && isEditLike) {
       // EDIT MODE: Keep ALL data including id, createdAt, updatedAt
       const startDateTime = editData.startDateTime ? editData.startDateTime.substring(0, 16) : '';
       const returnDateTime = editData.returnDateTime ? editData.returnDateTime.substring(0, 16) : '';
@@ -427,7 +431,7 @@ export const CallSheetForm: React.FC<CallSheetFormProps> = ({ onSubmit, initialC
     }
     // Initial values (if any) are queued; the draft baseline is captured once this has rendered.
     setInitApplied(true);
-  }, [editData, duplicateData, initialCallSheet, isEditMode]);
+  }, [editData, duplicateData, initialCallSheet, isEditLike]);
 
   // New call sheets autosave locally and offer to resume; edits only warn before discarding.
   // Technical store and duplicate modes neither save nor confirm.
@@ -467,7 +471,7 @@ export const CallSheetForm: React.FC<CallSheetFormProps> = ({ onSubmit, initialC
     snapshot as CallsheetDraftData,
     {
       enabled: isDirty && !resumeOffer,
-      warnBeforeUnload: isEditMode,
+      warnBeforeUnload: isEditLike,
     },
   );
   const offerCheckedRef = useRef(false);
@@ -528,7 +532,7 @@ export const CallSheetForm: React.FC<CallSheetFormProps> = ({ onSubmit, initialC
 
   // New call sheets autosave, so leaving is safe; edits confirm before discarding.
   const requestLeave = () => {
-    if (isEditMode && isDirty) {
+    if (isEditLike && isDirty) {
       setShowLeaveDialog(true);
     } else {
       navigate('/callsheet');
@@ -747,7 +751,7 @@ export const CallSheetForm: React.FC<CallSheetFormProps> = ({ onSubmit, initialC
       return;
     }
 
-    if (!isTechnicalStoreMode && !validateStep1()) {
+    if (!isTechnicalStoreMode && !isCrewEquipmentMode && !validateStep1()) {
       setActiveTab('request');
       return;
     }
@@ -828,7 +832,7 @@ export const CallSheetForm: React.FC<CallSheetFormProps> = ({ onSubmit, initialC
       };
 
       // Add id when editing
-      if (isEditMode && editData?.id) {
+      if (isEditLike && editData?.id) {
         callSheetData.id = editData.id;
       }
 
@@ -847,7 +851,8 @@ export const CallSheetForm: React.FC<CallSheetFormProps> = ({ onSubmit, initialC
             <Loader2 className="h-12 w-12 animate-spin text-primary" />
             <div className="text-center">
               <h3 className="text-lg font-semibold text-card-foreground mb-1">
-                {isEditMode ? 'Updating Call Sheet...' :
+                {isCrewEquipmentMode ? 'Updating Crew & Equipment...' :
+                 isEditMode ? 'Updating Call Sheet...' :
                  isTechnicalStoreMode ? 'Updating Information...' :
                  'Submitting Call Sheet...'}
               </h3>
@@ -872,13 +877,16 @@ export const CallSheetForm: React.FC<CallSheetFormProps> = ({ onSubmit, initialC
           </Button>
           <div className="flex-1 min-w-0">
             <h1 className="text-xl sm:text-2xl font-bold text-card-foreground truncate">
-              {isEditMode ? 'Edit Call Sheet' :
+              {isCrewEquipmentMode ? 'Update Crew & Equipment' :
+               isEditMode ? 'Edit Call Sheet' :
                isDuplicateMode ? 'Duplicate Call Sheet' :
                isTechnicalStoreMode ? 'Assign Driver & Equipment' :
                'New Call Sheet'}
             </h1>
             <p className="text-muted-foreground text-sm mt-0.5 truncate">
-              {isEditMode
+              {isCrewEquipmentMode
+                ? 'Update the crew and equipment for this call sheet'
+                : isEditMode
                 ? 'Update the call sheet details'
                 : isDuplicateMode
                 ? 'Creating a copy of an existing call sheet'
@@ -987,10 +995,10 @@ export const CallSheetForm: React.FC<CallSheetFormProps> = ({ onSubmit, initialC
             <Button size="sm" onClick={handleSubmit} disabled={isSubmitting} className="gap-1.5">
               {isSubmitting ? (
                 <><Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  {isEditMode ? 'Updating...' : 'Submitting...'}
+                  {isEditLike ? 'Updating...' : 'Submitting...'}
                 </>
               ) : (
-                <>{isEditMode ? 'Update Call Sheet' : 'Submit Call Sheet'}</>
+                <>{isCrewEquipmentMode ? 'Update Crew & Equipment' : isEditMode ? 'Update Call Sheet' : 'Submit Call Sheet'}</>
               )}
             </Button>
           )}
@@ -1060,9 +1068,9 @@ export const CallSheetForm: React.FC<CallSheetFormProps> = ({ onSubmit, initialC
                           <motion.button
                             key={dept}
                             type="button"
-                            onClick={() => !isTechnicalStoreMode && handleChange('department', dept)}
-                            disabled={isTechnicalStoreMode}
-                            whileTap={!isTechnicalStoreMode ? { scale: 0.96 } : {}}
+                            onClick={() => !lockDetails && handleChange('department', dept)}
+                            disabled={lockDetails}
+                            whileTap={!lockDetails ? { scale: 0.96 } : {}}
                             transition={{ duration: 0.2, ease: TAP_EASE }}
                             className={[
                               'group relative flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg border-2',
@@ -1070,7 +1078,7 @@ export const CallSheetForm: React.FC<CallSheetFormProps> = ({ onSubmit, initialC
                               isSelected
                                 ? SELECTED_BTN
                                 : BRAND_UNSELECTED,
-                              isTechnicalStoreMode ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer',
+                              lockDetails ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer',
                             ].join(' ')}
                           >
                             {isSelected && (
@@ -1106,7 +1114,7 @@ export const CallSheetForm: React.FC<CallSheetFormProps> = ({ onSubmit, initialC
                     value={formData.title}
                     onChange={(e) => handleChange('title', e.target.value)}
                     placeholder="Enter call sheet title"
-                    readOnly={isTechnicalStoreMode}
+                    readOnly={lockDetails}
                   />
                 </div>
 
@@ -1116,7 +1124,7 @@ export const CallSheetForm: React.FC<CallSheetFormProps> = ({ onSubmit, initialC
                   <Select
                     value={eventTypeDropdown}
                     onValueChange={handleEventTypeSelectChange}
-                    disabled={isTechnicalStoreMode}
+                    disabled={lockDetails}
                   >
                     <SelectTrigger id="eventType">
                       <SelectValue placeholder="Select event type" />
@@ -1132,7 +1140,7 @@ export const CallSheetForm: React.FC<CallSheetFormProps> = ({ onSubmit, initialC
                       value={customEventTypeInput}
                       onChange={(e) => setCustomEventTypeInput(e.target.value)}
                       placeholder="Describe event type"
-                      readOnly={isTechnicalStoreMode}
+                      readOnly={lockDetails}
                       autoFocus
                       className="mt-2"
                     />
@@ -1150,16 +1158,16 @@ export const CallSheetForm: React.FC<CallSheetFormProps> = ({ onSubmit, initialC
                     value={formData.startDateTime}
                     onChange={(e) => handleStartDateChange(e.target.value)}
                     min={getCurrentQatarDateTime()}
-                    disabled={isTechnicalStoreMode}
+                    disabled={lockDetails}
                     className={
-                      isTechnicalStoreMode
+                      lockDetails
                         ? 'bg-muted cursor-not-allowed'
                         : startDateError
                         ? 'border-red-500 focus-visible:ring-red-500'
                         : ''
                     }
                   />
-                  {isTechnicalStoreMode ? (
+                  {lockDetails ? (
                     <p className="text-xs text-muted-foreground">
                       Only the requester can modify this field
                     </p>
@@ -1186,16 +1194,16 @@ export const CallSheetForm: React.FC<CallSheetFormProps> = ({ onSubmit, initialC
                     value={formData.returnDateTime}
                     onChange={(e) => handleReturnDateChange(e.target.value)}
                     min={formData.startDateTime || getCurrentQatarDateTime()}
-                    disabled={isTechnicalStoreMode}
+                    disabled={lockDetails}
                     className={
-                      isTechnicalStoreMode
+                      lockDetails
                         ? 'bg-muted cursor-not-allowed'
                         : returnDateError
                         ? 'border-red-500 focus-visible:ring-red-500'
                         : ''
                     }
                   />
-                  {isTechnicalStoreMode ? (
+                  {lockDetails ? (
                     <p className="text-xs text-muted-foreground">
                       Only the requester can modify this field
                     </p>
@@ -1228,8 +1236,8 @@ export const CallSheetForm: React.FC<CallSheetFormProps> = ({ onSubmit, initialC
                               key={type}
                               type="button"
                               onClick={() => handleShootTypeChange(type)}
-                              disabled={isTechnicalStoreMode}
-                              whileTap={!isTechnicalStoreMode ? { scale: 0.97 } : {}}
+                              disabled={lockDetails}
+                              whileTap={!lockDetails ? { scale: 0.97 } : {}}
                               transition={{ duration: 0.2, ease: TAP_EASE }}
                               className={[
                                 'group relative flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg border-2',
@@ -1237,7 +1245,7 @@ export const CallSheetForm: React.FC<CallSheetFormProps> = ({ onSubmit, initialC
                                 isSelected
                                   ? SELECTED_BTN
                                   : BRAND_UNSELECTED,
-                                isTechnicalStoreMode ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer',
+                                lockDetails ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer',
                               ].join(' ')}
                             >
                               {isSelected && (
@@ -1273,7 +1281,7 @@ export const CallSheetForm: React.FC<CallSheetFormProps> = ({ onSubmit, initialC
                             value={formData.location}
                             onChange={(e) => handleChange('location', e.target.value)}
                             placeholder="Filming location"
-                            readOnly={isTechnicalStoreMode}
+                            readOnly={lockDetails}
                           />
                         </div>
                       </motion.div>
@@ -1302,9 +1310,9 @@ export const CallSheetForm: React.FC<CallSheetFormProps> = ({ onSubmit, initialC
                                   <motion.button
                                     key={facility}
                                     type="button"
-                                    onClick={() => !isTechnicalStoreMode && setIndoorFacility(facility as IndoorFacility)}
-                                    disabled={isTechnicalStoreMode}
-                                    whileTap={!isTechnicalStoreMode ? { scale: 0.97 } : {}}
+                                    onClick={() => !lockDetails && setIndoorFacility(facility as IndoorFacility)}
+                                    disabled={lockDetails}
+                                    whileTap={!lockDetails ? { scale: 0.97 } : {}}
                                     transition={{ duration: 0.2, ease: TAP_EASE }}
                                     className={[
                                       'group relative flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg border-2',
@@ -1312,7 +1320,7 @@ export const CallSheetForm: React.FC<CallSheetFormProps> = ({ onSubmit, initialC
                                       isSelected
                                         ? SELECTED_BTN
                                         : BRAND_UNSELECTED,
-                                      isTechnicalStoreMode ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer',
+                                      lockDetails ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer',
                                     ].join(' ')}
                                   >
                                     {isSelected && (
@@ -1345,7 +1353,7 @@ export const CallSheetForm: React.FC<CallSheetFormProps> = ({ onSubmit, initialC
                     value={formData.focalPoint}
                     onChange={(e) => handleChange('focalPoint', e.target.value)}
                     placeholder="Name"
-                    readOnly={isTechnicalStoreMode}
+                    readOnly={lockDetails}
                   />
                 </div>
 
@@ -1357,7 +1365,7 @@ export const CallSheetForm: React.FC<CallSheetFormProps> = ({ onSubmit, initialC
                     value={formData.focalPointContact}
                     onChange={(e) => handleChange('focalPointContact', e.target.value)}
                     placeholder="Phone number"
-                    readOnly={isTechnicalStoreMode}
+                    readOnly={lockDetails}
                   />
                 </div>
 
@@ -1371,7 +1379,7 @@ export const CallSheetForm: React.FC<CallSheetFormProps> = ({ onSubmit, initialC
                       <Select
                         value={formData.sitePermitApproval}
                         onValueChange={(value) => handleChange('sitePermitApproval', value)}
-                        disabled={isTechnicalStoreMode}
+                        disabled={lockDetails}
                       >
                         <SelectTrigger id="sitePermitApproval">
                           <SelectValue placeholder="Is a site permit needed for this shoot?" />
@@ -1395,7 +1403,7 @@ export const CallSheetForm: React.FC<CallSheetFormProps> = ({ onSubmit, initialC
                           onCheckedChange={(checked) =>
                             handleChange('driverNeeded', checked)
                           }
-                          disabled={isTechnicalStoreMode}
+                          disabled={lockDetails}
                         />
                         <span className="text-sm text-muted-foreground">
                           {formData.driverNeeded ? 'Yes' : 'No'}
@@ -1584,6 +1592,7 @@ export const CallSheetForm: React.FC<CallSheetFormProps> = ({ onSubmit, initialC
               notifications={notifications}
               onToggleNotification={handleToggleNotification}
               isTechnicalStoreMode={isTechnicalStoreMode}
+              lockRequestFields={isCrewEquipmentMode}
             />
           )}
 

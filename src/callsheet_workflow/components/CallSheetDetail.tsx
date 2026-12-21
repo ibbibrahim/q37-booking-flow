@@ -1,12 +1,13 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Download, Clock, User, FileText, Mail, Edit, Copy, Check, Minus, XCircle, AlertTriangle, Info, Users, Package, DatabaseIcon, Search } from 'lucide-react';
+import { ArrowLeft, Download, Clock, User, FileText, Mail, Edit, Copy, Check, Minus, XCircle, AlertTriangle, Info, Users, Package, DatabaseIcon, Search, UserPlus } from 'lucide-react';
 import { callSheetApi } from '../services/mockCallSheetApi';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSignalR } from '@/contexts/SignalRContext';
 import { CallSheetForm } from './CallSheetForm';
 import { CallSheetEmailModal } from './CallSheetEmailModal';
 import { CancelCallSheetModal } from './CancelCallSheetModal';
+import { ManageEditorsDialog } from './ManageEditorsDialog';
 import { UnifiedWorkflowDocument, getPrintStyles } from './UnifiedWorkflowDocument';
 import type { CallSheetRequest } from '../types/callsheet';
 import { formatQatarDateTime } from '../utils/timezone';
@@ -33,6 +34,7 @@ export const CallSheetDetail: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [showEmailModal, setShowEmailModal] = useState(false);
   const [showCancelModal, setShowCancelModal] = useState(false);
+  const [showEditorsDialog, setShowEditorsDialog] = useState(false);
   const [equipmentSearch, setEquipmentSearch] = useState('');
   const printRef = useRef<HTMLDivElement>(null);
 
@@ -179,7 +181,13 @@ export const CallSheetDetail: React.FC = () => {
     !Number.isNaN(Number(creatorId)) &&
     user.id === Number(creatorId);
 
-  const canEditCallSheet = isCallSheetCreator || isAdmin;
+  const isEditor =
+    user != null &&
+    (!!callSheet.editorUserIds?.includes(user.id) ||
+      !!callSheet.editors?.some((e) => e.id === user.id));
+  const canFullEditCallSheet = isCallSheetCreator || isAdmin;
+  const canEditCallSheet = canFullEditCallSheet || isEditor;
+  const canManageEditors = canFullEditCallSheet;
   const canCancelCallSheet = isAdmin || isCallSheetCreator;
 
   return (
@@ -271,11 +279,13 @@ export const CallSheetDetail: React.FC = () => {
             {/* Bottom: secondary actions — hidden for Technical Store users */}
             {!isTechnicalStore && (
               <div className="flex flex-wrap items-center gap-2 mt-3">
-                {/* Row 1 on mobile: Edit + Duplicate — Edit: creator or Admin */}
+                {/* Row 1 on mobile: Edit + Duplicate — Edit: creator or Admin (full), editor (crew & equipment only) */}
                 {canEditCallSheet && (
                   <Button
                     onClick={() => navigate(`/callsheet/edit/${callSheet.id}`, {
-                      state: { editData: callSheet }
+                      state: canFullEditCallSheet
+                        ? { editData: callSheet }
+                        : { editData: callSheet, crewEquipmentOnly: true }
                     })}
                     variant="default"
                     size="sm"
@@ -283,7 +293,18 @@ export const CallSheetDetail: React.FC = () => {
                     disabled={isCancelled}
                   >
                     <Edit className="h-3.5 w-3.5" />
-                    Edit
+                    {canFullEditCallSheet ? 'Edit' : 'Edit Crew & Equipment'}
+                  </Button>
+                )}
+                {canManageEditors && !isCancelled && (
+                  <Button
+                    onClick={() => setShowEditorsDialog(true)}
+                    variant="outline"
+                    size="sm"
+                    className="gap-1.5 flex-1 sm:flex-none"
+                  >
+                    <UserPlus className="h-3.5 w-3.5" />
+                    Manage editors
                   </Button>
                 )}
                 <Button
@@ -633,6 +654,19 @@ export const CallSheetDetail: React.FC = () => {
                     </div>
                   </div>
                 </div>
+                {callSheet.editors && callSheet.editors.length > 0 && (
+                  <div className="flex items-start gap-3">
+                    <div className="flex items-center justify-center w-7 h-7 rounded-full bg-muted shrink-0 mt-0.5">
+                      <Users className="h-3.5 w-3.5 text-muted-foreground" />
+                    </div>
+                    <div>
+                      <div className="text-xs text-muted-foreground mb-0.5">Editors</div>
+                      <div className="text-sm text-card-foreground">
+                        {callSheet.editors.map((e) => e.displayName || e.username).join(', ')}
+                      </div>
+                    </div>
+                  </div>
+                )}
                 {callSheet.updatedBy && (
                   <div className="flex items-start gap-3">
                     <div className="flex items-center justify-center w-7 h-7 rounded-full bg-muted shrink-0 mt-0.5">
@@ -681,6 +715,22 @@ export const CallSheetDetail: React.FC = () => {
               title: 'Call Sheet Cancelled',
               description: 'The call sheet has been successfully cancelled.',
             });
+          }}
+        />
+      )}
+
+      {callSheet && (
+        <ManageEditorsDialog
+          open={showEditorsDialog}
+          onOpenChange={setShowEditorsDialog}
+          callSheet={callSheet}
+          onSaved={async () => {
+            try {
+              const data = await callSheetApi.getCallSheetById(callSheet.id);
+              if (data) setCallSheet(data);
+            } catch (error) {
+              console.error('Failed to reload call sheet:', error);
+            }
           }}
         />
       )}

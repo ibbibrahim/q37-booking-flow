@@ -1,5 +1,5 @@
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { CallSheetDashboard } from './CallSheetDashboard';
 import { CallSheetForm } from './CallSheetForm';
 import { callSheetApi } from "@/callsheet_workflow/services/mockCallSheetApi";
@@ -13,6 +13,7 @@ interface CallSheetRoleViewProps {
 
 export const CallSheetRoleView: React.FC<CallSheetRoleViewProps> = ({ view }) => {
   const navigate = useNavigate();
+  const location = useLocation();
   const { user } = useAuth();
 
   // Clear before navigating, and again right after: the form's unmount flush could
@@ -47,8 +48,28 @@ export const CallSheetRoleView: React.FC<CallSheetRoleViewProps> = ({ view }) =>
     }
   };
 
+  const handleCrewEquipmentUpdate = async (data: Partial<CallSheetRequest>) => {
+    try {
+      if (!data.id) {
+        throw new Error('Call sheet ID is required for update');
+      }
+      await callSheetApi.updateCrewEquipment(data.id, {
+        crewAssignments: data.crewAssignments ?? [],
+        equipment: data.equipment ?? [],
+      });
+      navigate(`/callsheet/${data.id}`);
+    } catch (error) {
+      console.error('Failed to update crew and equipment:', error);
+      alert('Failed to update crew and equipment. Please try again.');
+    }
+  };
+
   if (view === 'new') {
     return <CallSheetForm onSubmit={handleCreate} mode="create" />;
+  }
+
+  if (view === 'edit' && (location.state as { crewEquipmentOnly?: boolean } | null)?.crewEquipmentOnly) {
+    return <CallSheetForm onSubmit={handleCrewEquipmentUpdate} mode="crewEquipment" />;
   }
 
   if (view === 'edit') {

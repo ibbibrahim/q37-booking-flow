@@ -130,4 +130,20 @@ export const callSheetApi = {
     });
     return data as CallSheetRequest;
   },
+
+  setEditors: async (
+    id: number,
+    userIds: number[]
+  ): Promise<NonNullable<CallSheetRequest['editors']>> => {
+    const { data } = await apiClient.put(`${API_BASE}/${id}/editors`, { userIds });
+    return data as NonNullable<CallSheetRequest['editors']>;
+  },
+
+  updateCrewEquipment: async (
+    id: number,
+    payload: Pick<CallSheetRequest, 'crewAssignments' | 'equipment'>
+  ): Promise<CallSheetRequest> => {
+    const { data } = await apiClient.put(`${API_BASE}/${id}/crew-equipment`, payload);
+    return data as CallSheetRequest;
+  },
 };

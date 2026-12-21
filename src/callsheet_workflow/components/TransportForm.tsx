@@ -13,6 +13,8 @@ interface TransportFormProps {
   notifications: Notification[];
   onToggleNotification: (id: string) => void;
   isTechnicalStoreMode?: boolean;
+  /** Locks the requester-owned fields (reason, car type) without enabling the Technical Store fields. */
+  lockRequestFields?: boolean;
 }
 
 export const TransportForm: React.FC<TransportFormProps> = ({
@@ -20,9 +22,12 @@ export const TransportForm: React.FC<TransportFormProps> = ({
   onChange,
   notifications,
   onToggleNotification,
-  isTechnicalStoreMode = false
+  isTechnicalStoreMode = false,
+  lockRequestFields = false
 }) => {
   if (!transportRequest) return null;
+
+  const lockRequesterFields = isTechnicalStoreMode || lockRequestFields;
 
   return (
     <div className="space-y-6">
@@ -39,11 +44,11 @@ export const TransportForm: React.FC<TransportFormProps> = ({
               <Select
                 value={transportRequest.reason}
                 onValueChange={(value) => onChange('reason', value)}
-                disabled={isTechnicalStoreMode}
+                disabled={lockRequesterFields}
               >
                 <SelectTrigger
                   id="reason"
-                  className={isTechnicalStoreMode ? 'bg-muted cursor-not-allowed' : ''}
+                  className={lockRequesterFields ? 'bg-muted cursor-not-allowed' : ''}
                 >
                   <SelectValue placeholder="Select reason" />
                 </SelectTrigger>
@@ -55,7 +60,7 @@ export const TransportForm: React.FC<TransportFormProps> = ({
                   ))}
                 </SelectContent>
               </Select>
-              {isTechnicalStoreMode && (
+              {lockRequesterFields && (
                 <p className="text-xs text-muted-foreground">
                   Only the requester can modify this field
                 </p>
@@ -137,11 +142,11 @@ export const TransportForm: React.FC<TransportFormProps> = ({
             <Select
               value={transportRequest.carType || ''}
               onValueChange={(value) => onChange('carType', value)}
-              disabled={isTechnicalStoreMode}
+              disabled={lockRequesterFields}
             >
               <SelectTrigger
                 id="carType"
-                className={isTechnicalStoreMode ? 'bg-muted cursor-not-allowed' : ''}
+                className={lockRequesterFields ? 'bg-muted cursor-not-allowed' : ''}
               >
                 <SelectValue placeholder="Select car type" />
               </SelectTrigger>
@@ -151,7 +156,7 @@ export const TransportForm: React.FC<TransportFormProps> = ({
                 <SelectItem value="Truck">Truck</SelectItem>
               </SelectContent>
             </Select>
-            {isTechnicalStoreMode && (
+            {lockRequesterFields && (
               <p className="text-xs text-muted-foreground">
                 Only the requester can modify this field
               </p>
