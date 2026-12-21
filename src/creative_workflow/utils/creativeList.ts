@@ -3,11 +3,11 @@ import type { DateRange } from 'react-day-picker';
 import type { Tone } from '@/lib/tone';
 
 export const STATUS_TONES: Record<string, Tone> = {
-  Submitted: 'warning',
+  Submitted: 'primary',
   InProgress: 'warning',
-  Completed: 'info',
-  NeedsRevision: 'destructive',
-  Approved: 'success',
+  Completed: 'success',
+  NeedsRevision: 'attention',
+  Approved: 'final',
   Cancelled: 'muted',
 };
 

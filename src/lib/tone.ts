@@ -1,4 +1,4 @@
-export type Tone = 'primary' | 'info' | 'warning' | 'success' | 'destructive' | 'muted';
+export type Tone = 'primary' | 'info' | 'warning' | 'success' | 'destructive' | 'attention' | 'final' | 'muted';
 
 /** Pill container classes per tone (literal strings so Tailwind keeps them). */
 const PILL_BASE = 'inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap';
@@ -10,6 +10,10 @@ export const TONE_PILL: Record<Tone, string> = {
   warning: 'bg-amber-100 text-amber-700 border-amber-200 dark:bg-amber-900/30 dark:text-amber-400 dark:border-amber-800',
   success: 'bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-400 dark:border-emerald-800',
   destructive: 'bg-red-100 text-red-700 border-red-200 dark:bg-red-900/30 dark:text-red-400 dark:border-red-800',
+  // Sent back / needs action, without the alarm of destructive red.
+  attention: 'bg-orange-100 text-orange-700 border-orange-200 dark:bg-orange-900/30 dark:text-orange-400 dark:border-orange-800',
+  // Final sign-off — a deeper green than success.
+  final: 'bg-teal-100 text-teal-700 border-teal-200 dark:bg-teal-900/30 dark:text-teal-400 dark:border-teal-800',
   muted: 'bg-muted text-muted-foreground border-border',
 };
 
@@ -19,6 +23,8 @@ export const TONE_DOT: Record<Tone, string> = {
   warning: 'bg-amber-500',
   success: 'bg-emerald-500',
   destructive: 'bg-red-500',
+  attention: 'bg-orange-500',
+  final: 'bg-teal-500',
   muted: 'bg-muted-foreground/60',
 };
 
@@ -29,6 +35,8 @@ export const TONE_BAR: Record<Tone, string> = {
   warning: '[&>div]:bg-warning',
   success: '[&>div]:bg-success',
   destructive: '[&>div]:bg-destructive',
+  attention: '[&>div]:bg-orange-500',
+  final: '[&>div]:bg-teal-500',
   muted: '[&>div]:bg-muted-foreground/50',
 };
 

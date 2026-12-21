@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DateRange } from 'react-day-picker';
+import { format, formatDistanceToNowStrict } from 'date-fns';
 import { DateRangePicker } from '@/components/DateRangePicker';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Download, Loader2, Plus, Search } from 'lucide-react';
+import { ArrowRight, Download, ListChecks, Loader2, Plus, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import {
   Select,
@@ -48,6 +51,13 @@ const STATUS_OPTIONS = [
   CREATIVE_REQUEST_STATUS.NeedsRevision,
   CREATIVE_REQUEST_STATUS.Approved,
   CREATIVE_REQUEST_STATUS.Cancelled,
+];
+
+const PENDING_POPUP_LIMIT = 50;
+const PENDING_STATUSES = [
+  CREATIVE_REQUEST_STATUS.Submitted,
+  CREATIVE_REQUEST_STATUS.InProgress,
+  CREATIVE_REQUEST_STATUS.NeedsRevision,
 ];
 
 const headClass = 'h-10 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground';
@@ -189,6 +199,36 @@ export function CreativeRequestListPage() {
     queryClient.invalidateQueries({ queryKey: ['creative', 'board'] });
   });
 
+  const showPending = perms.canFulfillGraphicsRequest || perms.canFulfillMotionGraphicsRequest;
+  const [pendingOpen, setPendingOpen] = useState(false);
+  const [pendingSearch, setPendingSearch] = useState('');
+
+  const { data: pendingData, isLoading: pendingLoading } = useQuery({
+    queryKey: ['creative-requests', 'pending'],
+    enabled: showPending,
+    queryFn: async () => {
+      const results = await Promise.all(
+        PENDING_STATUSES.map((s) => listCreativeRequests({ page: 1, perPage: PENDING_POPUP_LIMIT, status: s }))
+      );
+      const merged = results
+        .flatMap((r) => r.items)
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+        .slice(0, PENDING_POPUP_LIMIT);
+      const total = results.reduce((sum, r) => sum + r.totalItems, 0);
+      return { items: merged, total };
+    },
+  });
+  const pendingItems = useMemo(() => pendingData?.items ?? [], [pendingData]);
+  const pendingTotal = pendingData?.total ?? 0;
+
+  const filteredPendingItems = useMemo(() => {
+    const q = pendingSearch.trim().toLowerCase();
+    if (!q) return pendingItems;
+    return pendingItems.filter((r) =>
+      [r.title, r.program, r.createdByName, r.claimedByName].some((v) => v?.toLowerCase().includes(q))
+    );
+  }, [pendingItems, pendingSearch]);
+
   const items = data?.items ?? [];
   const totalItems = data?.totalItems ?? 0;
   const canCreate = perms.canCreateSocialMediaHeadline || perms.canCreateProducerRequest;
@@ -214,6 +254,23 @@ export function CreativeRequestListPage() {
     <div className="space-y-6">
       <div className="flex items-center gap-3">
         <ViewToggle value={viewMode} onChange={handleViewModeChange} />
+        {showPending && (
+          <button
+            type="button"
+            onClick={() => setPendingOpen(true)}
+            className="relative flex items-center gap-2 px-4 py-2 rounded-lg border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-400 dark:hover:bg-amber-900/30 transition-colors font-medium whitespace-nowrap"
+          >
+            {pendingTotal > 0 && (
+              <span className="absolute -top-1.5 -right-1.5 flex h-3.5 w-3.5">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75" />
+                <span className="relative inline-flex h-3.5 w-3.5 rounded-full bg-red-500" />
+              </span>
+            )}
+            <ListChecks size={18} />
+            Pending Requests
+            <Badge className="bg-amber-600 text-white hover:bg-amber-600">{pendingTotal}</Badge>
+          </button>
+        )}
         <div className="flex-1" />
         {isAdmin && (
           <Button type="button" variant="outline" onClick={handleExportCleanup} disabled={exporting}>
@@ -324,7 +381,7 @@ export function CreativeRequestListPage() {
                 <TableHead className={cn(headClass, 'w-[110px]')}>Priority</TableHead>
                 <TableHead className={cn(headClass, 'w-[170px]')}>Air date</TableHead>
                 <TableHead className={cn(headClass, 'w-[200px]')}>Requested by</TableHead>
-                <TableHead className={cn(headClass, 'w-[200px]')}>Claimed by</TableHead>
+                <TableHead className={cn(headClass, 'w-[200px]')}>Working on it</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -366,7 +423,7 @@ export function CreativeRequestListPage() {
                       {CREATIVE_REQUEST_TYPE_LABEL[r.requestType] ?? r.requestType}
                     </TableCell>
                     <TableCell className="py-3">
-                      <StatusPill tone={STATUS_TONES[r.status] ?? 'muted'} ping={r.status === CREATIVE_REQUEST_STATUS.InProgress} className={r.status === CREATIVE_REQUEST_STATUS.InProgress ? 'animate-pulse' : undefined}>{CREATIVE_STATUS_LABEL[r.status] ?? r.status}</StatusPill>
+                      <StatusPill tone={STATUS_TONES[r.status] ?? 'muted'} ping={r.status === CREATIVE_REQUEST_STATUS.InProgress} className={r.status === CREATIVE_REQUEST_STATUS.InProgress ? 'animate-pulse' : r.status === CREATIVE_REQUEST_STATUS.Cancelled ? 'opacity-60' : undefined}>{CREATIVE_STATUS_LABEL[r.status] ?? r.status}</StatusPill>
                     </TableCell>
                     <TableCell className="py-3">
                       <StatusPill tone={PRIORITY_TONES[r.priority] ?? 'muted'} ping={r.priority === 'Urgent'}>
@@ -404,6 +461,118 @@ export function CreativeRequestListPage() {
         </div>
       </div>
       )}
+
+      <Dialog
+        open={pendingOpen}
+        onOpenChange={(open) => {
+          setPendingOpen(open);
+          if (!open) setPendingSearch('');
+        }}
+      >
+        <DialogContent className="sm:max-w-xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <ListChecks className="h-5 w-5 text-amber-600" />
+              Pending Requests
+            </DialogTitle>
+            <DialogDescription>
+              Requests not yet completed — submitted, in progress, or sent back for revision.
+            </DialogDescription>
+          </DialogHeader>
+
+          {pendingItems.length > 8 && (
+            <div className="relative">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+              <Input
+                placeholder="Filter by title, program, or requester…"
+                value={pendingSearch}
+                onChange={(e) => setPendingSearch(e.target.value)}
+                className="pl-9"
+              />
+            </div>
+          )}
+
+          <div className="max-h-[60vh] overflow-y-auto -mx-1 px-1 space-y-2">
+            {pendingLoading ? (
+              <div className="py-10 text-center text-sm text-muted-foreground">Loading…</div>
+            ) : pendingItems.length === 0 ? (
+              <div className="py-10 text-center text-sm text-muted-foreground">
+                Nothing pending — you're all caught up.
+              </div>
+            ) : filteredPendingItems.length === 0 ? (
+              <div className="py-10 text-center text-sm text-muted-foreground">
+                No pending requests match &quot;{pendingSearch}&quot;.
+              </div>
+            ) : (
+              filteredPendingItems.map((request, index) => (
+                <button
+                  key={request.id}
+                  type="button"
+                  onClick={() => {
+                    setPendingOpen(false);
+                    navigate(`/creative-requests/${request.id}`);
+                  }}
+                  className="w-full flex items-center gap-3 rounded-lg border border-border px-3 py-2.5 text-left hover:bg-muted/50 transition-colors"
+                >
+                  <div className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-muted-foreground">
+                    {index + 1}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-medium text-card-foreground truncate">{request.title}</div>
+                    <div className="text-xs text-muted-foreground truncate">
+                      {[request.program, request.createdByName, CREATIVE_REQUEST_TYPE_LABEL[request.requestType] ?? request.requestType]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </div>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+                      <span className="tabular-nums" title={format(new Date(request.createdAt), 'd MMM yyyy, HH:mm')}>
+                        Created {format(new Date(request.createdAt), 'd MMM, HH:mm')} ·{' '}
+                        {formatDistanceToNowStrict(new Date(request.createdAt), { addSuffix: true })}
+                      </span>
+                      {request.claimedByName && (
+                        <span className="truncate font-medium text-card-foreground">
+                          · Working on it: {request.claimedByName}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 flex-shrink-0">
+                    <StatusPill tone={STATUS_TONES[request.status] ?? 'muted'} className="px-1.5 text-[11px]">
+                      {CREATIVE_STATUS_LABEL[request.status] ?? request.status}
+                    </StatusPill>
+                    <StatusPill tone={PRIORITY_TONES[request.priority] ?? 'muted'} className="px-1.5 text-[11px]">
+                      {request.priority}
+                    </StatusPill>
+                    <ArrowRight className="h-4 w-4 text-muted-foreground" />
+                  </div>
+                </button>
+              ))
+            )}
+          </div>
+
+          {pendingTotal > pendingItems.length && (
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-900/20 px-3 py-2.5 text-sm">
+              <span className="text-amber-800 dark:text-amber-400">
+                Showing the first {pendingItems.length} of {pendingTotal} pending — the rest are still there.
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="flex-shrink-0 gap-1.5"
+                onClick={() => {
+                  setPendingOpen(false);
+                  setPage(1);
+                  setStatus(CREATIVE_REQUEST_STATUS.Submitted);
+                }}
+              >
+                View full list
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -74,20 +74,20 @@ import {
 } from '../types/creative';
 
 const statusColors: Record<string, string> = {
-  Submitted: 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400',
+  Submitted: 'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400',
   InProgress: 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400',
-  Completed: 'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400',
-  NeedsRevision: 'bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400',
-  Approved: 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400',
+  Completed: 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400',
+  NeedsRevision: 'bg-orange-100 dark:bg-orange-900/30 text-orange-700 dark:text-orange-400',
+  Approved: 'bg-teal-100 dark:bg-teal-900/30 text-teal-700 dark:text-teal-400',
   Cancelled: 'bg-muted text-muted-foreground',
 };
 
 const statusDotColors: Record<string, string> = {
-  Submitted: 'bg-amber-500',
+  Submitted: 'bg-blue-500',
   InProgress: 'bg-amber-500',
-  Completed: 'bg-blue-500',
-  NeedsRevision: 'bg-red-500',
-  Approved: 'bg-green-500',
+  Completed: 'bg-emerald-500',
+  NeedsRevision: 'bg-orange-500',
+  Approved: 'bg-teal-500',
   Cancelled: 'bg-muted-foreground',
 };
 

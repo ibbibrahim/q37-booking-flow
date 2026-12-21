@@ -99,15 +99,15 @@ function transitionDotColor(t: CreativeRequestTransition): string {
     case CREATIVE_REQUEST_STATUS.InProgress:
       return 'bg-amber-500';
     case CREATIVE_REQUEST_STATUS.Completed:
-      return 'bg-blue-500';
+      return 'bg-emerald-500';
     case CREATIVE_REQUEST_STATUS.Approved:
-      return 'bg-green-500';
+      return 'bg-teal-500';
     case CREATIVE_REQUEST_STATUS.NeedsRevision:
-      return 'bg-red-500';
+      return 'bg-orange-500';
     case CREATIVE_REQUEST_STATUS.Cancelled:
       return 'bg-muted-foreground';
     default:
-      return 'bg-slate-400';
+      return 'bg-blue-500';
   }
 }
 
