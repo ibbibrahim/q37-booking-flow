@@ -97,7 +97,7 @@ function transitionDotColor(t: CreativeRequestTransition): string {
   if (t.fromStatus && t.fromStatus === t.toStatus) return 'bg-primary';
   switch (t.toStatus) {
     case CREATIVE_REQUEST_STATUS.InProgress:
-      return 'bg-indigo-500';
+      return 'bg-amber-500';
     case CREATIVE_REQUEST_STATUS.Completed:
       return 'bg-blue-500';
     case CREATIVE_REQUEST_STATUS.Approved:

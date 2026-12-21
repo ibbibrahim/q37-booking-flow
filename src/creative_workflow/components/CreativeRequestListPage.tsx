@@ -366,7 +366,7 @@ export function CreativeRequestListPage() {
                       {CREATIVE_REQUEST_TYPE_LABEL[r.requestType] ?? r.requestType}
                     </TableCell>
                     <TableCell className="py-3">
-                      <StatusPill tone={STATUS_TONES[r.status] ?? 'muted'}>{CREATIVE_STATUS_LABEL[r.status] ?? r.status}</StatusPill>
+                      <StatusPill tone={STATUS_TONES[r.status] ?? 'muted'} ping={r.status === CREATIVE_REQUEST_STATUS.InProgress} className={r.status === CREATIVE_REQUEST_STATUS.InProgress ? 'animate-pulse' : undefined}>{CREATIVE_STATUS_LABEL[r.status] ?? r.status}</StatusPill>
                     </TableCell>
                     <TableCell className="py-3">
                       <StatusPill tone={PRIORITY_TONES[r.priority] ?? 'muted'} ping={r.priority === 'Urgent'}>

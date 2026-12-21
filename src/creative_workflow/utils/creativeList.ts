@@ -4,7 +4,7 @@ import type { Tone } from '@/lib/tone';
 
 export const STATUS_TONES: Record<string, Tone> = {
   Submitted: 'warning',
-  InProgress: 'primary',
+  InProgress: 'warning',
   Completed: 'info',
   NeedsRevision: 'destructive',
   Approved: 'success',

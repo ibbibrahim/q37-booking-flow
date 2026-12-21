@@ -75,7 +75,7 @@ import {
 
 const statusColors: Record<string, string> = {
   Submitted: 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400',
-  InProgress: 'bg-indigo-100 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-400',
+  InProgress: 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400',
   Completed: 'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400',
   NeedsRevision: 'bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400',
   Approved: 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400',
@@ -84,7 +84,7 @@ const statusColors: Record<string, string> = {
 
 const statusDotColors: Record<string, string> = {
   Submitted: 'bg-amber-500',
-  InProgress: 'bg-indigo-500',
+  InProgress: 'bg-amber-500',
   Completed: 'bg-blue-500',
   NeedsRevision: 'bg-red-500',
   Approved: 'bg-green-500',
@@ -527,8 +527,13 @@ export function CreativeRequestDetailPage() {
             <div className={`h-1 w-full ${statusDotColors[request.status] ?? 'bg-border'}`} />
             <CardContent className="pt-6 space-y-5">
               <div className="flex items-center gap-2 flex-wrap">
-                <Badge className={`${statusColors[request.status] ?? ''} gap-1.5 font-medium`}>
-                  <span className={`h-1.5 w-1.5 rounded-full ${statusDotColors[request.status] ?? 'bg-current'}`} />
+                <Badge className={`${statusColors[request.status] ?? ''} gap-1.5 font-medium${request.status === CREATIVE_REQUEST_STATUS.InProgress ? ' animate-pulse' : ''}`}>
+                  <span className="relative flex h-1.5 w-1.5" aria-hidden>
+                    {request.status === CREATIVE_REQUEST_STATUS.InProgress && (
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full opacity-60 bg-amber-500" />
+                    )}
+                    <span className={`relative inline-flex h-1.5 w-1.5 rounded-full ${statusDotColors[request.status] ?? 'bg-current'}`} />
+                  </span>
                   {CREATIVE_STATUS_LABEL[request.status] ?? request.status}
                 </Badge>
                 <Badge className={`${priorityColors[request.priority] ?? ''} gap-1.5 font-medium`}>
