@@ -110,7 +110,13 @@ export function StoreIssueDetailSheet({ issueId, onClose }: Props) {
                   <Field label="Department" value={issue.receiverDepartment} />
                   <Field label="Phone" value={issue.receiverPhone} />
                   <Field label="Email" value={issue.receiverEmail} />
-                  <Field label="Expected return" value={issue.expectedReturnAt ? formatDateTime(issue.expectedReturnAt) : null} />
+                  <Field label="Expected return" value={
+                    issue.expectedReturnAt
+                      ? formatDateTime(issue.expectedReturnAt)
+                      : issue.status === 'Completed'
+                        ? null
+                        : 'No return date'
+                  } />
                 </div>
                 {issue.purpose && <p className="mt-3 text-sm text-muted-foreground">{issue.purpose}</p>}
               </section>

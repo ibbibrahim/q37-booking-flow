@@ -114,6 +114,7 @@ export function StoreIssueForm({ onBack, onCreated }: Props) {
 
   const [rows, setRows] = useState<Row[]>(() => [newRow()]);
   const [expectedReturn, setExpectedReturn] = useState(defaultExpectedReturn);
+  const [noReturnDate, setNoReturnDate] = useState(false);
   const [purpose, setPurpose] = useState('');
 
   const [reviewing, setReviewing] = useState(false);
@@ -145,11 +146,13 @@ export function StoreIssueForm({ onBack, onCreated }: Props) {
   const needsReturn = rows.some((r) => r.kind === 'inventory' || r.returnRequired);
   const returnDate = expectedReturn ? new Date(expectedReturn) : null;
   const returnInFuture = !!returnDate && returnDate.getTime() > Date.now();
+  // With no return date, stock is checked up to the end of today (same fallback the backend uses).
+  const availabilityEnd = noReturnDate ? defaultExpectedReturn() : expectedReturn;
 
   const { data: availability, isError: availabilityError } = useQuery({
-    queryKey: ['store-issues', 'availability', expectedReturn],
-    queryFn: () => apiStoreIssueService.getAvailability(toApiDateTime(toDateTimeLocal(new Date())), toApiDateTime(expectedReturn)),
-    enabled: hasInventoryRows && returnInFuture,
+    queryKey: ['store-issues', 'availability', availabilityEnd],
+    queryFn: () => apiStoreIssueService.getAvailability(toApiDateTime(toDateTimeLocal(new Date())), toApiDateTime(availabilityEnd)),
+    enabled: hasInventoryRows && (noReturnDate || returnInFuture),
     refetchOnWindowFocus: true,
   });
   const availabilityById = useMemo(
@@ -198,7 +201,7 @@ export function StoreIssueForm({ onBack, onCreated }: Props) {
   const receiverName = mode === 'user' ? (selectedUser?.displayName || selectedUser?.username || '') : otherName.trim();
   const receiverValid = mode === 'user' ? !!selectedUser : otherName.trim().length > 0;
   const rowsValid = rows.every((r) => qtyOf(r) >= 1 && (r.kind === 'inventory' ? !!r.itemId : r.name.trim().length > 0));
-  const returnValid = !needsReturn || returnInFuture;
+  const returnValid = !needsReturn || noReturnDate || returnInFuture;
   const availabilityReady = !hasInventoryRows || (!!availability && !availabilityError);
   const canReview = receiverValid && rowsValid && returnValid && availabilityReady && shortages.length === 0;
   const itemCount = rows.reduce((sum, r) => sum + qtyOf(r), 0);
@@ -219,7 +222,7 @@ export function StoreIssueForm({ onBack, onCreated }: Props) {
             receiverEmail: otherEmail.trim() || undefined,
           }),
       purpose: purpose.trim() || undefined,
-      expectedReturnAt: needsReturn ? toApiDateTime(expectedReturn) : undefined,
+      expectedReturnAt: needsReturn && !noReturnDate ? toApiDateTime(expectedReturn) : undefined,
       items: rows.map((r) =>
         r.kind === 'inventory'
           ? { inventoryItemId: Number(r.itemId), quantity: qtyOf(r), returnRequired: true }
@@ -281,7 +284,11 @@ export function StoreIssueForm({ onBack, onCreated }: Props) {
             <div>
               <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Expected return</p>
               <p className="mt-1 text-sm font-medium text-card-foreground">
-                {needsReturn ? formatDateTime(new Date(expectedReturn).toISOString()) : 'No return needed'}
+                {!needsReturn
+                  ? 'No return needed'
+                  : noReturnDate
+                    ? 'No return date'
+                    : formatDateTime(new Date(expectedReturn).toISOString())}
               </p>
               {purpose.trim() && <p className="text-xs text-muted-foreground">{purpose.trim()}</p>}
             </div>
@@ -542,13 +549,27 @@ export function StoreIssueForm({ onBack, onCreated }: Props) {
             <Input
               id="si-return"
               type="datetime-local"
-              value={expectedReturn}
+              value={noReturnDate ? '' : expectedReturn}
+              disabled={noReturnDate}
               onChange={(e) => {
                 setConflicts([]);
                 setExpectedReturn(e.target.value);
               }}
             />
-            {!returnInFuture && <p className="text-xs text-destructive">Expected return must be in the future.</p>}
+            {!noReturnDate && !returnInFuture && (
+              <p className="text-xs text-destructive">Expected return must be in the future.</p>
+            )}
+            <div className="flex items-center gap-2 pt-1">
+              <Checkbox
+                id="si-no-return-date"
+                checked={noReturnDate}
+                onCheckedChange={(v) => {
+                  setConflicts([]);
+                  setNoReturnDate(v === true);
+                }}
+              />
+              <Label htmlFor="si-no-return-date" className="text-sm font-normal">No return date</Label>
+            </div>
           </div>
         )}
         <div className="space-y-1.5">

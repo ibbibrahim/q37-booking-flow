@@ -279,7 +279,11 @@ export const StoreIssuesTab: React.FC<Props> = ({ formOpen, onFormOpenChange }) 
                     <TableCell className="py-3 text-sm">{issue.issuedByName}</TableCell>
                     <TableCell className="py-3 text-xs tabular-nums text-muted-foreground">
                       <div className="flex flex-col items-start gap-1">
-                        <span>{formatDateTime(issue.expectedReturnAt)}</span>
+                        <span>
+                          {issue.expectedReturnAt || issue.status === 'Completed'
+                            ? formatDateTime(issue.expectedReturnAt)
+                            : 'No return date'}
+                        </span>
                         {issue.isOverdue && <OverdueBadge />}
                       </div>
                     </TableCell>
