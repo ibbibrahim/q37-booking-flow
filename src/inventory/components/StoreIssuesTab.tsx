@@ -12,7 +12,7 @@ import { apiStoreIssueService } from '../services/apiStoreIssueService';
 import { StoreIssueForm } from './StoreIssueForm';
 import { StoreIssueDetailSheet } from './StoreIssueDetailSheet';
 import { IssueStatusPill, OverdueBadge } from './StoreIssuePills';
-import { formatDateTime, summarizeItems, toDateInput } from './storeIssueUtils';
+import { formatDateTime, summarizeItems } from './storeIssueUtils';
 
 const headClass = 'h-10 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground';
 const GRID_CLASS =
@@ -61,9 +61,8 @@ interface Props {
 }
 
 export const StoreIssuesTab: React.FC<Props> = ({ formOpen, onFormOpenChange }) => {
-  const today = toDateInput(new Date());
-  const [from, setFrom] = useState(today);
-  const [to, setTo] = useState(today);
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');
