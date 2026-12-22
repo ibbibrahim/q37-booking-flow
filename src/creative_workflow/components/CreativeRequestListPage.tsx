@@ -9,6 +9,9 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   Select,
   SelectContent,
@@ -75,6 +78,8 @@ interface PersistedFilters {
   requestType: string;
   dateFrom?: string;
   dateTo?: string;
+  onlyMine: boolean;
+  claimedByMe: boolean;
 }
 
 function parseIsoDateRange(fromIso?: string, toIso?: string): DateRange | undefined {
@@ -86,7 +91,8 @@ function parseIsoDateRange(fromIso?: string, toIso?: string): DateRange | undefi
 }
 
 function loadPersistedFilters(): PersistedFilters {
-  const defaults: PersistedFilters = { searchQuery: '', status: 'All', requestType: 'All' };
+  // onlyMine defaults ON (mirrors the booking list's "Show my requests only").
+  const defaults: PersistedFilters = { searchQuery: '', status: 'All', requestType: 'All', onlyMine: true, claimedByMe: false };
   try {
     const raw = localStorage.getItem(FILTERS_STORAGE_KEY);
     if (!raw) return defaults;
@@ -97,6 +103,8 @@ function loadPersistedFilters(): PersistedFilters {
       requestType: typeof parsed.requestType === 'string' ? parsed.requestType : 'All',
       dateFrom: typeof parsed.dateFrom === 'string' ? parsed.dateFrom : undefined,
       dateTo: typeof parsed.dateTo === 'string' ? parsed.dateTo : undefined,
+      onlyMine: typeof parsed.onlyMine === 'boolean' ? parsed.onlyMine : true,
+      claimedByMe: typeof parsed.claimedByMe === 'boolean' ? parsed.claimedByMe : false,
     };
   } catch {
     return defaults;
@@ -132,6 +140,18 @@ export function CreativeRequestListPage() {
   const [dateRange, setDateRange] = useState<DateRange | undefined>(() =>
     parseIsoDateRange(persisted.dateFrom, persisted.dateTo)
   );
+  // Requesters (Social Media / producers) get a "my requests only" switch; the fulfilling teams
+  // (Graphics / Motion, and Admin) always see the whole queue.
+  const canFilterMine =
+    (perms.canCreateSocialMediaHeadline || perms.canCreateProducerRequest) &&
+    !perms.canFulfillGraphicsRequest &&
+    !perms.canFulfillMotionGraphicsRequest;
+  const [onlyMine, setOnlyMine] = useState<boolean>(persisted.onlyMine);
+  const mine = canFilterMine && onlyMine;
+  // Fulfilling teams (Graphics / Motion, and Admin) get an "All requests | Claimed by me" tab.
+  const canFilterClaimed = perms.canFulfillGraphicsRequest || perms.canFulfillMotionGraphicsRequest;
+  const [claimedTab, setClaimedTab] = useState<boolean>(persisted.claimedByMe);
+  const claimedByMe = canFilterClaimed && claimedTab;
   const [page, setPage] = useState(() => getInitialPage(PAGINATION_STORAGE_KEY));
   const [pageSize, setPageSize] = useState(() => getInitialPageSize(PAGINATION_STORAGE_KEY, 10));
 
@@ -173,16 +193,18 @@ export function CreativeRequestListPage() {
       requestType,
       dateFrom: dateRange?.from?.toISOString(),
       dateTo: dateRange?.to?.toISOString(),
+      onlyMine,
+      claimedByMe: claimedTab,
     });
-  }, [searchInput, status, requestType, dateRange]);
+  }, [searchInput, status, requestType, dateRange, onlyMine, claimedTab]);
 
   const sharedFilters = useMemo(
-    () => buildCreativeListFilters({ search, requestType, dateRange }),
-    [search, requestType, dateRange]
+    () => buildCreativeListFilters({ search, requestType, dateRange, mine, claimedByMe }),
+    [search, requestType, dateRange, mine, claimedByMe]
   );
 
   const { data, isLoading, isError } = useQuery({
-    queryKey: ['creative-requests', page, pageSize, search, status, requestType, dateRange?.from, dateRange?.to],
+    queryKey: ['creative-requests', page, pageSize, search, status, requestType, dateRange?.from, dateRange?.to, mine, claimedByMe],
     queryFn: () =>
       listCreativeRequests({
         ...sharedFilters,
@@ -349,6 +371,38 @@ export function CreativeRequestListPage() {
             className="w-full"
           />
         </div>
+
+        {canFilterClaimed && (
+          <Tabs
+            value={claimedTab ? 'claimed' : 'all'}
+            onValueChange={(v) => {
+              setPage(1);
+              setClaimedTab(v === 'claimed');
+            }}
+            className="pt-1"
+          >
+            <TabsList>
+              <TabsTrigger value="all">All requests</TabsTrigger>
+              <TabsTrigger value="claimed">Claimed by me</TabsTrigger>
+            </TabsList>
+          </Tabs>
+        )}
+
+        {canFilterMine && (
+          <div className="flex items-center gap-2.5 pt-1">
+            <Switch
+              id="creative-only-mine"
+              checked={onlyMine}
+              onCheckedChange={(checked) => {
+                setPage(1);
+                setOnlyMine(checked);
+              }}
+            />
+            <Label htmlFor="creative-only-mine" className="text-sm font-normal text-muted-foreground cursor-pointer">
+              Show my requests only
+            </Label>
+          </div>
+        )}
       </ListFilterBar>
 
       {viewMode === 'list' && (

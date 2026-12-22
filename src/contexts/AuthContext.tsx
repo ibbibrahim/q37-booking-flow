@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import apiClient from '../utils/apiClient';
 import { unsubscribeFromPush } from '../utils/browserNotifications';
 
@@ -45,6 +46,9 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  // React Query's cache is app-wide and its keys aren't per-user, so a new session must never
+  // see the previous user's cached data (e.g. Graphics' list after logging in as Motion).
+  const queryClient = useQueryClient();
 
   useEffect(() => {
     const storedToken = localStorage.getItem('auth_token');
@@ -106,6 +110,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
         roles: userRoles,
       };
 
+      queryClient.clear();
       localStorage.setItem('auth_token', receivedToken);
       localStorage.setItem('auth_user', JSON.stringify(userData));
 
@@ -135,6 +140,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     setIsAuthenticated(false);
 
     delete apiClient.defaults.headers.common['Authorization'];
+    queryClient.clear();
   };
 
   return (

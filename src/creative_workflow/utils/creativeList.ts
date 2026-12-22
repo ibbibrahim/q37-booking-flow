@@ -30,10 +30,14 @@ export interface CreativeListFilterState {
   search: string;
   requestType: string;
   dateRange: DateRange | undefined;
+  /** Requesters only: limit to requests the current user created. */
+  mine?: boolean;
+  /** Fulfilling teams only: limit to requests the current user has claimed. */
+  claimedByMe?: boolean;
 }
 
 /** Filters shared by the table query and every board column, so the two views can't drift. */
-export function buildCreativeListFilters({ search, requestType, dateRange }: CreativeListFilterState) {
+export function buildCreativeListFilters({ search, requestType, dateRange, mine, claimedByMe }: CreativeListFilterState) {
   // A single picked day arrives as `from` only — treat it as a one-day range.
   const rangeEnd = dateRange?.to ?? dateRange?.from;
   return {
@@ -41,6 +45,8 @@ export function buildCreativeListFilters({ search, requestType, dateRange }: Cre
     requestType: requestType === 'All' ? undefined : requestType,
     airDateFrom: dateRange?.from ? format(dateRange.from, 'yyyy-MM-dd') : undefined,
     airDateTo: rangeEnd ? format(rangeEnd, 'yyyy-MM-dd') : undefined,
+    mine: mine || undefined,
+    claimedByMe: claimedByMe || undefined,
   };
 }
 

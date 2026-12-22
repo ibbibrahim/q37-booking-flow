@@ -404,7 +404,7 @@ export function StoreIssueForm({ onBack, onCreated }: Props) {
               </div>
             </div>
             <p className="text-xs text-muted-foreground">
-              An email address is needed to send the receipt and any return reminders.
+              An email address is needed to send return reminders.
             </p>
           </div>
         )}

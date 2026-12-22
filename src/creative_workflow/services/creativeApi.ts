@@ -38,6 +38,8 @@ export async function listCreativeRequests(opts: {
   /** yyyy-MM-dd */
   airDateTo?: string;
   mine?: boolean;
+  /** Fulfilling teams: only requests the current user has claimed. */
+  claimedByMe?: boolean;
 }): Promise<CreativeListResult<CreativeRequestListItem>> {
   const { data } = await apiClient.get<RawSearchResult<CreativeRequestListItem>>('/api/creative/requests', {
     params: {
@@ -49,6 +51,7 @@ export async function listCreativeRequests(opts: {
       airDateFrom: opts.airDateFrom || undefined,
       airDateTo: opts.airDateTo || undefined,
       mine: opts.mine || undefined,
+      claimedByMe: opts.claimedByMe || undefined,
     },
   });
   return toListResult(data);
