@@ -313,6 +313,7 @@ export interface CreativeRequestListItem {
   createdAt: string;
   claimedBy: number | null;
   claimedByName: string | null;
+  unreadMessageCount?: number;
 }
 
 // One name Graphics Team generated for Vizrt's own Image Library — a request can need several

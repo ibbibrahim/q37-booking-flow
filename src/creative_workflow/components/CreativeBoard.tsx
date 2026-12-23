@@ -12,6 +12,7 @@ import {
   type CreativeRequestListItem,
 } from '../types/creative';
 import { CREATIVE_STATUS_LABEL, STATUS_TONES, type CreativeSharedFilters } from '../utils/creativeList';
+import { UnreadMessagesPill } from './UnreadMessagesPill';
 
 interface BoardColumnConfig {
   id: string;
@@ -109,6 +110,7 @@ function CreativeBoardCard({
       dimmed={request.status === CREATIVE_REQUEST_STATUS.Cancelled}
       title={request.title}
       subtitle={request.program ?? undefined}
+      badge={(request.unreadMessageCount ?? 0) > 0 ? <UnreadMessagesPill count={request.unreadMessageCount!} /> : undefined}
       chips={
         <StatusPill tone="muted" className="px-1.5 text-[11px]">
           {CREATIVE_REQUEST_TYPE_LABEL[request.requestType] ?? request.requestType}

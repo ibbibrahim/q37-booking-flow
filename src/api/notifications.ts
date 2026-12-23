@@ -48,5 +48,10 @@ export const notificationsApi = {
 
   markAllRead: async (): Promise<void> => {
     await apiClient.post('/api/notifications/mark-all-read');
+  },
+
+  markEntityRead: async (entityType: string, entityId: number): Promise<number> => {
+    const response = await apiClient.post<{ count: number }>('/api/notifications/mark-entity-read', { entityType, entityId });
+    return response.data.count;
   }
 };

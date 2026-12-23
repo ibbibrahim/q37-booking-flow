@@ -230,7 +230,7 @@ export const StoreIssuesTab: React.FC<Props> = ({ formOpen, onFormOpenChange }) 
                 <TableHead className={cn(headClass, 'w-[160px]')}>Date / Time</TableHead>
                 <TableHead className={headClass}>Receiver</TableHead>
                 <TableHead className={headClass}>Items</TableHead>
-                <TableHead className={cn(headClass, 'w-[140px]')}>Signed Out By</TableHead>
+                <TableHead className={cn(headClass, 'w-[140px]')}>Handed Over By</TableHead>
                 <TableHead className={cn(headClass, 'w-[180px]')}>Expected Return</TableHead>
                 <TableHead className={cn(headClass, 'w-[150px]')}>Status</TableHead>
               </TableRow>

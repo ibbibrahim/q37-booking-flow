@@ -30,6 +30,7 @@ interface NotificationContextType {
   hasMore: boolean;
   markAsRead: (id: number) => void;
   markAllAsRead: () => void;
+  markEntityRead: (entityType: string, entityId: number) => Promise<void>;
   loadNotifications: (page?: number) => Promise<void>;
   loadMore: () => Promise<void>;
 }
@@ -402,6 +403,20 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     }
   }, [notifications, unreadCount]);
 
+  const markEntityRead = useCallback(async (entityType: string, entityId: number) => {
+    try {
+      const count = await notificationsApi.markEntityRead(entityType, entityId);
+      setNotifications((prev) =>
+        prev.map((notif) =>
+          notif.entityType === entityType && notif.entityId === entityId ? { ...notif, isRead: true } : notif
+        )
+      );
+      setUnreadCount(prev => Math.max(0, prev - count));
+    } catch (error) {
+      console.error('Failed to mark entity notifications as read:', error);
+    }
+  }, []);
+
   return (
     <NotificationContext.Provider
       value={{
@@ -411,6 +426,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         hasMore,
         markAsRead,
         markAllAsRead,
+        markEntityRead,
         loadNotifications,
         loadMore,
       }}

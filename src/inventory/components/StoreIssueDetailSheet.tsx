@@ -169,16 +169,15 @@ export function StoreIssueDetailSheet({ issueId, onClose }: Props) {
               </section>
 
               <section className="rounded-xl border border-border bg-card p-4 shadow-sm">
-                <h3 className="mb-3 text-xs font-medium uppercase tracking-wide text-muted-foreground">Signature</h3>
+                <h3 className="mb-3 text-xs font-medium uppercase tracking-wide text-muted-foreground">Receiver signature</h3>
                 <div className="flex justify-center rounded-md border border-border bg-white p-3">
                   <img src={issue.signatureImageUrl} alt={`Signature of ${issue.receiverName}`} className="max-h-24 object-contain" />
                 </div>
                 <div className="mt-3 grid grid-cols-2 gap-3">
-                  <Field label="Signed" value={formatDateTime(issue.issuedAt)} />
-                  <Field label="Signed out by" value={issue.issuedByName} />
-                  <div className="col-span-2">
-                    <Field label="Verification ID" value={issue.verificationId} />
-                  </div>
+                  <Field label="Signed by" value={issue.receiverName} />
+                  <Field label="Signed at" value={formatDateTime(issue.issuedAt)} />
+                  <Field label="Handed over by" value={issue.issuedByName} />
+                  <Field label="Verification ID" value={issue.verificationId} />
                 </div>
               </section>
 

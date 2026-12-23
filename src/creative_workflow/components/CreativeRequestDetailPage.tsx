@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isAxiosError } from 'axios';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -23,6 +23,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { useAuth } from '../../contexts/AuthContext';
+import { useNotifications } from '../../contexts/NotificationContext';
+import { useSignalR } from '../../contexts/SignalRContext';
 import { useToast } from '../../contexts/ToastContext';
 import { formatFileSize } from '@/lib/formatFileSize';
 import {
@@ -155,6 +157,8 @@ export function CreativeRequestDetailPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { user } = useAuth();
+  const { markEntityRead } = useNotifications();
+  const { listen } = useSignalR();
   const { showToast } = useToast();
   const perms = creativePermissionsFor(user?.roles ?? []);
 
@@ -197,6 +201,34 @@ export function CreativeRequestDetailPage() {
       queryClient.invalidateQueries({ queryKey: ['creative-request-transitions', requestId] });
     }
   });
+
+  // Opening the request counts as reading its thread: clear this user's unread message
+  // notifications (list badge + bell), on mount and whenever a new message lands while open.
+  const markThreadRead = useCallback(async () => {
+    await markEntityRead('CreativeRequest', requestId);
+    queryClient.invalidateQueries({ queryKey: ['creative-requests'] });
+    queryClient.invalidateQueries({ queryKey: ['creative', 'board'] });
+  }, [markEntityRead, queryClient, requestId]);
+  const markThreadReadRef = useRef(markThreadRead);
+  markThreadReadRef.current = markThreadRead;
+
+  useEffect(() => {
+    if (!Number.isFinite(requestId)) return;
+    markThreadReadRef.current();
+  }, [requestId]);
+
+  useEffect(() => {
+    const unsubscribe = listen('NotificationCreated', (data: { entityType?: string; type?: string; entityId?: number }) => {
+      if (
+        data?.entityType === 'CreativeRequest' &&
+        data?.type === 'CreativeCommentCreated' &&
+        data?.entityId === requestId
+      ) {
+        markThreadReadRef.current();
+      }
+    });
+    return unsubscribe;
+  }, [listen, requestId]);
 
   const typeData = useMemo(() => {
     if (!request?.typeSpecificData) return null;

@@ -31,12 +31,14 @@ import { UserAvatar } from '@/components/ui/user-avatar';
 import { ViewToggle, type ViewToggleValue } from '@/components/ui/view-toggle';
 import { cn } from '@/lib/utils';
 import { useAuth } from '../../contexts/AuthContext';
+import { useSignalR } from '../../contexts/SignalRContext';
 import { useToast } from '../../contexts/ToastContext';
 import { getApiErrorMessage } from '../../utils/apiError';
 import { getVizrtCleanupList, listCreativeRequests } from '../services/creativeApi';
 import { exportVizrtCleanupList } from '../utils/vizrtCleanupExport';
 import { CREATIVE_STATUS_LABEL, PRIORITY_TONES, STATUS_TONES, buildCreativeListFilters } from '../utils/creativeList';
 import { CreativeBoard } from './CreativeBoard';
+import { UnreadMessagesPill } from './UnreadMessagesPill';
 import { useCreativeRequestChanged } from '../hooks/useCreativeRequestChanged';
 import {
   CREATIVE_REQUEST_STATUS,
@@ -215,6 +217,18 @@ export function CreativeRequestListPage() {
     placeholderData: (prev) => prev,
     enabled: viewMode === 'list',
   });
+
+  // A new thread message (CreativeCommentCreated notification) changes the unread badge counts.
+  const { listen } = useSignalR();
+  useEffect(() => {
+    const unsubscribe = listen('NotificationCreated', (data: { entityType?: string; type?: string }) => {
+      if (data?.entityType === 'CreativeRequest' && data?.type === 'CreativeCommentCreated') {
+        queryClient.invalidateQueries({ queryKey: ['creative-requests'] });
+        queryClient.invalidateQueries({ queryKey: ['creative', 'board'] });
+      }
+    });
+    return unsubscribe;
+  }, [listen, queryClient]);
 
   useCreativeRequestChanged(() => {
     queryClient.invalidateQueries({ queryKey: ['creative-requests'] });
@@ -468,9 +482,16 @@ export function CreativeRequestListPage() {
                       {r.id}
                     </TableCell>
                     <TableCell className="max-w-[360px] py-3">
-                      <p dir="auto" className="truncate font-medium text-card-foreground" title={r.title}>
-                        {r.title}
-                      </p>
+                      <div className="flex items-center gap-1.5">
+                        <p
+                          dir="auto"
+                          className={cn('min-w-0 truncate text-card-foreground', (r.unreadMessageCount ?? 0) > 0 ? 'font-semibold' : 'font-medium')}
+                          title={r.title}
+                        >
+                          {r.title}
+                        </p>
+                        {(r.unreadMessageCount ?? 0) > 0 && <UnreadMessagesPill count={r.unreadMessageCount!} />}
+                      </div>
                       {r.program && <p className="truncate text-xs text-muted-foreground">{r.program}</p>}
                     </TableCell>
                     <TableCell className="py-3 text-sm">
