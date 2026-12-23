@@ -240,6 +240,21 @@
   animation: nav-new-dot 2.4s ease-in-out infinite;
 }
 
+/* Whole table row "breathes" in the primary tint, with a solid accent edge on the left —
+   used for list rows that need attention (e.g. Creative requests with unread messages). */
+@keyframes row-attention {
+  0%, 100% { background-color: hsl(var(--primary) / 0.06); }
+  50% { background-color: hsl(var(--primary) / 0.2); }
+}
+
+.animate-row-attention {
+  animation: row-attention 1.6s ease-in-out infinite;
+}
+
+.animate-row-attention > td:first-child {
+  box-shadow: inset 3px 0 0 0 hsl(var(--primary));
+}
+
 /* Native-feel tweaks */
 html {
   -webkit-tap-highlight-color: transparent;

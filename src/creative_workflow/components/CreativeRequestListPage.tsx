@@ -475,14 +475,17 @@ export function CreativeRequestListPage() {
                 items.map((r) => (
                   <TableRow
                     key={r.id}
-                    className="group cursor-pointer transition-colors hover:bg-muted/30"
+                    className={cn(
+                      'group cursor-pointer transition-colors',
+                      (r.unreadMessageCount ?? 0) > 0 ? 'animate-row-attention' : 'hover:bg-muted/30',
+                    )}
                     onClick={() => navigate(`/creative-requests/${r.id}`)}
                   >
                     <TableCell className="py-3 font-mono text-xs tabular-nums text-muted-foreground">
                       {r.id}
                     </TableCell>
                     <TableCell className="max-w-[360px] py-3">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-2">
                         <p
                           dir="auto"
                           className={cn('min-w-0 truncate text-card-foreground', (r.unreadMessageCount ?? 0) > 0 ? 'font-semibold' : 'font-medium')}

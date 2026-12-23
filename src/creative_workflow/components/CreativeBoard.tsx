@@ -110,6 +110,7 @@ function CreativeBoardCard({
       dimmed={request.status === CREATIVE_REQUEST_STATUS.Cancelled}
       title={request.title}
       subtitle={request.program ?? undefined}
+      highlight={(request.unreadMessageCount ?? 0) > 0}
       badge={(request.unreadMessageCount ?? 0) > 0 ? <UnreadMessagesPill count={request.unreadMessageCount!} /> : undefined}
       chips={
         <StatusPill tone="muted" className="px-1.5 text-[11px]">
