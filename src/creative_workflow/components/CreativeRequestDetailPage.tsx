@@ -1273,6 +1273,7 @@ function TypeSpecificDetails({
               <SpecRow label="General Note" value={d.generalNote} />
             </div>
           )}
+          <DocumentsBlock files={d.documents} />
         </div>
       );
     }
@@ -1294,6 +1295,7 @@ function TypeSpecificDetails({
               ))}
             </SubsectionList>
           )}
+          <DocumentsBlock files={d.documents} />
         </div>
       );
     }
@@ -1327,6 +1329,7 @@ function TypeSpecificDetails({
               </ul>
             </div>
           )}
+          <DocumentsBlock files={d.documents} />
         </div>
       );
     }
@@ -1420,6 +1423,21 @@ function Subsection({ index, title, children }: { index: number; title?: string;
         <p dir="auto" className="min-w-0 whitespace-pre-wrap text-sm font-medium text-card-foreground [overflow-wrap:anywhere]">{title || `Item ${index + 1}`}</p>
       </div>
       {children}
+    </div>
+  );
+}
+
+// Optional supporting documents (Word, Excel, PDF, …) on the Motion Graphics types.
+function DocumentsBlock({ files }: { files?: UploadedFileRef[] }) {
+  if (!files || files.length === 0) return null;
+  return (
+    <div className="space-y-1.5">
+      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Documents</p>
+      <div className="flex flex-wrap gap-3">
+        {files.map((f, i) => (
+          <ImageThumb key={`${f.url}-${i}`} file={f} />
+        ))}
+      </div>
     </div>
   );
 }

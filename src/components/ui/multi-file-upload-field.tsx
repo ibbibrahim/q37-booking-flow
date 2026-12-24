@@ -27,6 +27,8 @@ export function MultiFileUploadField({
   onUpload,
   accept = 'image/*,.pdf',
   multiple = true,
+  maxSizeBytes,
+  hint,
   onUploadingChange,
 }: {
   id: string;
@@ -36,6 +38,10 @@ export function MultiFileUploadField({
   onUpload: (file: File) => Promise<string>;
   accept?: string;
   multiple?: boolean;
+  /** Optional: files larger than this are rejected before upload, with a message naming them. */
+  maxSizeBytes?: number;
+  /** Optional: small helper text under the field (e.g. allowed types / size). */
+  hint?: string;
   /** Optional: notified with true when an upload starts and false when it ends (success or failure). */
   onUploadingChange?: (uploading: boolean) => void;
 }) {
@@ -49,6 +55,16 @@ export function MultiFileUploadField({
 
   async function handleFilesSelected(files: FileList) {
     setError(null);
+    if (maxSizeBytes !== undefined) {
+      const tooLarge = Array.from(files).filter((f) => f.size > maxSizeBytes);
+      if (tooLarge.length > 0) {
+        setError(
+          `${tooLarge.map((f) => f.name).join(', ')} ${tooLarge.length === 1 ? 'is' : 'are'} larger than ${formatFileSize(maxSizeBytes)}. Please choose a smaller file.`
+        );
+        if (inputRef.current) inputRef.current.value = '';
+        return;
+      }
+    }
     setUploading(true);
     onUploadingChange?.(true);
     try {
@@ -141,6 +157,7 @@ export function MultiFileUploadField({
           )}
         </button>
       )}
+      {hint && !error && <p className="text-xs text-muted-foreground">{hint}</p>}
       {error && <p className="text-xs text-destructive">{error}</p>}
     </div>
   );

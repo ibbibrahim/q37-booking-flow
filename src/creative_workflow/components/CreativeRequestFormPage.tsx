@@ -97,6 +97,33 @@ function CreativeDocumentUploadField(props: ComponentProps<typeof BaseCreativeDo
   return <BaseCreativeDocumentUploadField {...props} onUploadingChange={onUploadingChange} />;
 }
 
+// Optional supporting documents for the Motion Graphics types (Filler, Lower Third, Special
+// Request): any file type, each under the creative upload endpoint's 50 MB limit.
+const MAX_DOCUMENT_BYTES = 50 * 1024 * 1024;
+
+function DocumentsField({
+  id,
+  value,
+  onChange,
+}: {
+  id: string;
+  value: ComponentProps<typeof BaseMultiFileUploadField>['value'] | undefined;
+  onChange: ComponentProps<typeof BaseMultiFileUploadField>['onChange'];
+}) {
+  return (
+    <MultiFileUploadField
+      id={id}
+      label="Documents (optional)"
+      value={value ?? []}
+      onChange={onChange}
+      onUpload={uploadSingle}
+      accept="*/*"
+      maxSizeBytes={MAX_DOCUMENT_BYTES}
+      hint="Word, Excel, PDF or any other file — up to 50 MB each."
+    />
+  );
+}
+
 // The backend returns a specific validation message on a 400, but a role check that fails
 // (Forbid()) sends an empty 403 with no body — without this, that case silently fell back to
 // a generic "something went wrong" with no indication it was actually a permissions problem.
@@ -1663,6 +1690,11 @@ function FillerForm({
           rows={3}
         />
       </Field>
+      <DocumentsField
+        id="filler-documents"
+        value={data.documents}
+        onChange={(documents) => onChange((d) => ({ ...d, documents }))}
+      />
     </FormSection>
   );
 }
@@ -1678,7 +1710,7 @@ function LowerThirdForm({
   errors,
 }: {
   data: LowerThirdData;
-  onChange: (d: LowerThirdData) => void;
+  onChange: Dispatch<SetStateAction<LowerThirdData>>;
   program: string;
   onProgramChange: (p: string) => void;
   programs: { id: number; name: string }[];
@@ -1751,6 +1783,11 @@ function LowerThirdForm({
           </RepeaterItem>
         ))}
       </div>
+      <DocumentsField
+        id="lt-documents"
+        value={data.documents}
+        onChange={(documents) => onChange((d) => ({ ...d, documents }))}
+      />
     </FormSection>
   );
 }
@@ -1763,7 +1800,7 @@ function SpecialRequestForm({
   errors,
 }: {
   data: SpecialRequestData;
-  onChange: (d: SpecialRequestData) => void;
+  onChange: Dispatch<SetStateAction<SpecialRequestData>>;
   errors: Record<string, string>;
 }) {
   function addLink() {
@@ -1830,6 +1867,11 @@ function SpecialRequestForm({
           className={errors['special.description'] ? 'border-destructive' : ''}
         />
       </Field>
+      <DocumentsField
+        id="special-documents"
+        value={data.documents}
+        onChange={(documents) => onChange((d) => ({ ...d, documents }))}
+      />
     </FormSection>
   );
 }

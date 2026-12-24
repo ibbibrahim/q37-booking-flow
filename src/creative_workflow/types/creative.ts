@@ -263,6 +263,8 @@ export interface FillerSection {
 export interface FillerData {
   sections: FillerSection[];
   generalNote?: string;
+  // Optional supporting files (Word, Excel, PDF, …) — Motion Graphics types only.
+  documents?: UploadedFileRef[];
   responsePath?: string;
 }
 
@@ -273,6 +275,7 @@ export interface LowerThirdSection {
 
 export interface LowerThirdData {
   sections: LowerThirdSection[];
+  documents?: UploadedFileRef[];
   responsePath?: string;
 }
 
@@ -281,6 +284,7 @@ export interface SpecialRequestData {
   // files — so this is a list of link strings, not UploadedFileRef.
   imageLinks: string[];
   description: string;
+  documents?: UploadedFileRef[];
   responsePath?: string;
 }
 
