@@ -87,6 +87,10 @@ export const RequestDetail: React.FC = () => {
     admin: 'Admin',
   };
   const userRole: UserRole = roleMap[path?.toLowerCase()] || 'Booking';
+  const backTo =
+    typeof (location.state as { from?: unknown } | null)?.from === 'string'
+      ? (location.state as { from: string }).from
+      : `/${userRole.toLowerCase()}`;
 
   useEffect(() => {
     const loadRequest = async () => {
@@ -351,7 +355,7 @@ export const RequestDetail: React.FC = () => {
       <div className="px-6">
         <div className="flex items-center gap-4">
           {/* Back button using shared Button */}
-          <Button variant="outline" size="icon" onClick={() => navigate(`/${userRole.toLowerCase()}`)}>
+          <Button variant="outline" size="icon" onClick={() => navigate(backTo)}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
 

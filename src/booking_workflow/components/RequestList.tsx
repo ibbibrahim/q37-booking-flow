@@ -12,7 +12,8 @@ import {
   ArrowRight,
   History,
 } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatDistanceToNowStrict } from 'date-fns';
 import { DateRange } from 'react-day-picker';
 
@@ -36,6 +37,7 @@ import {
   buildBookingSharedFilters,
 } from '../utils/bookingFilters';
 import { cn } from '@/lib/utils';
+import { useScrollRestoration } from '@/hooks/useScrollRestoration';
 import { UserAvatar } from '@/components/ui/user-avatar';
 import { StatusPill } from '@/components/ui/status-pill';
 import { ViewToggle } from '@/components/ui/view-toggle';
@@ -55,7 +57,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { ListFilterBar, FilterActiveFiltersRow } from '@/components/ui/list-filter-bar';
-import { ListPaginationBar, getInitialPage, getInitialPageSize } from '@/components/ui/list-pagination-bar';
+import { ListPaginationBar, getInitialPageSize } from '@/components/ui/list-pagination-bar';
 import {
   Dialog,
   DialogContent,
@@ -190,10 +192,6 @@ export const RequestList: React.FC<RequestListProps> = ({
   // Booking requesters only: lets them see just the requests they personally created.
   const [onlyMine, setOnlyMine] = useState<boolean>(persisted.onlyMine);
 
-  const [items, setItems] = useState<WorkflowRequest[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
-
   // Pending-tasks popup — lets roles like NOC/Ingest see what's waiting on them without digging
   // through thousands of already-completed rows.
   const pendingConfig = PENDING_CONFIG[userRole];
@@ -212,14 +210,30 @@ export const RequestList: React.FC<RequestListProps> = ({
     );
   }, [pendingItems, pendingSearch]);
 
-  const [currentPage, setCurrentPage] = useState(() => getInitialPage(PAGINATION_STORAGE_KEY, 1));
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const currentPage = Math.max(1, Number.parseInt(searchParams.get('page') ?? '', 10) || 1);
+  const setPage = useCallback(
+    (n: number, opts?: { replace?: boolean }) => {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (n <= 1) next.delete('page');
+          else next.set('page', String(n));
+          return next;
+        },
+        { replace: opts?.replace ?? false },
+      );
+    },
+    [setSearchParams],
+  );
   const [pageSize, setPageSize] = useState(() => getInitialPageSize(PAGINATION_STORAGE_KEY, 10));
 
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
     const saved = localStorage.getItem('booking-view-mode');
     return (saved as ViewMode) || 'list';
   });
-  const navigate = useNavigate();
 
   const skipSearchPageReset = useRef(true);
   useEffect(() => {
@@ -232,7 +246,8 @@ export const RequestList: React.FC<RequestListProps> = ({
       skipSearchPageReset.current = false;
       return;
     }
-    setCurrentPage(1);
+    setPage(1, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debouncedSearch]);
 
   useEffect(() => {
@@ -260,7 +275,7 @@ export const RequestList: React.FC<RequestListProps> = ({
     [userRole, debouncedSearch, bookingTypeFilter, createdDateRange, onlyMine, user?.id],
   );
 
-  const buildBody = useCallback(() => {
+  const body = useMemo(() => {
     // When no explicit status is picked, scope the query server-side to what this role is allowed to see,
     // instead of fetching everything and filtering client-side after pagination (see ROLE_VISIBLE_STATUSES).
     const roleStatuses = statusFilter === 'All' ? ROLE_VISIBLE_STATUSES[userRole] : undefined;
@@ -273,13 +288,12 @@ export const RequestList: React.FC<RequestListProps> = ({
     };
   }, [currentPage, pageSize, statusFilter, userRole, sharedFilters]);
 
-  const runSearch = useCallback(async () => {
-    // The board loads its own per-column data; skip the paginated table fetch.
-    if (viewMode === 'grid') return;
-    setLoading(true);
-    try {
-      const body = buildBody();
-      const res = await mockApi.searchBookingRequests(
+  const queryClient = useQueryClient();
+  // The board loads its own per-column data; skip the paginated table fetch in grid mode.
+  const { data, isLoading, isFetching, isPlaceholderData } = useQuery({
+    queryKey: ['booking-requests', userRole, body],
+    queryFn: () =>
+      mockApi.searchBookingRequests(
         {
           page: body.page,
           pageSize: body.pageSize,
@@ -292,21 +306,32 @@ export const RequestList: React.FC<RequestListProps> = ({
           createdBy: body.createdBy ?? null,
         },
         userRole
-      );
-      setItems(res.items ?? []);
-      setTotal(res.total ?? 0);
-    } catch (e) {
-      console.error('Booking search failed:', e);
-      setItems([]);
-      setTotal(0);
-    } finally {
-      setLoading(false);
-    }
-  }, [buildBody, userRole, viewMode]);
+      ),
+    enabled: viewMode === 'list',
+    placeholderData: keepPreviousData,
+    staleTime: 0,
+  });
+  const items = data?.items ?? [];
+  const total = data?.total ?? 0;
+  const loading = isFetching;
 
+  const lastRefreshSignal = useRef(refreshSignal);
   useEffect(() => {
-    runSearch();
-  }, [runSearch, refreshSignal]);
+    if (lastRefreshSignal.current === refreshSignal) return;
+    lastRefreshSignal.current = refreshSignal;
+    void queryClient.invalidateQueries({ queryKey: ['booking-requests'] });
+  }, [refreshSignal, queryClient]);
+
+  const { anchorRef, saveScroll } = useScrollRestoration(
+    `booking-list:${userRole}:${location.search}`,
+    viewMode === 'grid' || !!data,
+  );
+  const openRequest = (id: string) => {
+    saveScroll();
+    navigate(`/${userRole.toLowerCase()}/requests/${id}`, {
+      state: { from: location.pathname + location.search },
+    });
+  };
 
   const fetchPending = useCallback(async () => {
     if (!pendingConfig) return;
@@ -338,10 +363,9 @@ export const RequestList: React.FC<RequestListProps> = ({
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize) || 1);
   useEffect(() => {
-    if (currentPage > totalPages) {
-      setCurrentPage(totalPages);
-    }
-  }, [currentPage, totalPages]);
+    if (!data || isPlaceholderData) return;
+    if (currentPage > totalPages) setPage(totalPages, { replace: true });
+  }, [data, isPlaceholderData, currentPage, totalPages, setPage]);
 
   const handleViewModeChange = (mode: ViewMode) => {
     setViewMode(mode);
@@ -350,7 +374,7 @@ export const RequestList: React.FC<RequestListProps> = ({
 
   const handlePageSizeChange = (n: number) => {
     setPageSize(n);
-    setCurrentPage(1);
+    setPage(1, { replace: true });
   };
 
   const hasActiveFilters =
@@ -361,7 +385,7 @@ export const RequestList: React.FC<RequestListProps> = ({
     onlyMine;
 
   const clearAllFilters = () => {
-    setCurrentPage(1);
+    setPage(1, { replace: true });
     setSearchTerm('');
     setDebouncedSearch('');
     setStatusFilter('All');
@@ -382,7 +406,7 @@ export const RequestList: React.FC<RequestListProps> = ({
   const statuses: (WorkflowStatus | 'All')[] = LIST_STATUSES;
 
   return (
-    <div className="space-y-6">
+    <div ref={anchorRef} className="space-y-6">
       <>
           <div className="flex items-center gap-3">
             <ViewToggle value={viewMode} onChange={handleViewModeChange} />
@@ -526,7 +550,7 @@ export const RequestList: React.FC<RequestListProps> = ({
                 <Select
                   value={statusFilter}
                   onValueChange={(value) => {
-                    setCurrentPage(1);
+                    setPage(1, { replace: true });
                     setStatusFilter(value as StatusFilter);
                   }}
                 >
@@ -549,7 +573,7 @@ export const RequestList: React.FC<RequestListProps> = ({
                 <Select
                   value={bookingTypeFilter}
                   onValueChange={(value) => {
-                    setCurrentPage(1);
+                    setPage(1, { replace: true });
                     setBookingTypeFilter(value as BookingTypeFilter);
                   }}
                 >
@@ -569,7 +593,7 @@ export const RequestList: React.FC<RequestListProps> = ({
               <DateRangePicker
                 value={createdDateRange}
                 onChange={(r) => {
-                  setCurrentPage(1);
+                  setPage(1, { replace: true });
                   setCreatedDateRange(r);
                 }}
                 className="w-full"
@@ -582,7 +606,7 @@ export const RequestList: React.FC<RequestListProps> = ({
                   id="only-mine"
                   checked={onlyMine}
                   onCheckedChange={(checked) => {
-                    setCurrentPage(1);
+                    setPage(1, { replace: true });
                     setOnlyMine(checked);
                   }}
                 />
@@ -598,7 +622,7 @@ export const RequestList: React.FC<RequestListProps> = ({
               currentPage={currentPage}
               totalItems={total}
               pageSize={pageSize}
-              onPageChange={setCurrentPage}
+              onPageChange={(p) => setPage(p)}
               onPageSizeChange={handlePageSizeChange}
               storageKey={PAGINATION_STORAGE_KEY}
               disabled={loading}
@@ -610,9 +634,9 @@ export const RequestList: React.FC<RequestListProps> = ({
               userRole={userRole}
               filters={sharedFilters}
               refreshSignal={refreshSignal}
-              onOpen={(request) => navigate(`/${userRole.toLowerCase()}/requests/${request.id}`)}
+              onOpen={(request) => openRequest(request.id)}
             />
-          ) : loading ? (
+          ) : isLoading ? (
             <div className="flex items-center justify-center py-16">
               <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary" />
             </div>
@@ -631,7 +655,13 @@ export const RequestList: React.FC<RequestListProps> = ({
             </div>
           ) : (
             <>
-              <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+              <div
+                className={cn(
+                  'overflow-hidden rounded-xl border border-border bg-card shadow-sm',
+                  'transition-opacity',
+                  loading && 'opacity-60',
+                )}
+              >
                   <div className="overflow-x-auto">
                     <Table className={GRID_CLASS}>
                       <TableHeader>
@@ -654,9 +684,7 @@ export const RequestList: React.FC<RequestListProps> = ({
                           return (
                             <TableRow
                               key={request.id}
-                              onClick={() =>
-                                navigate(`/${userRole.toLowerCase()}/requests/${request.id}`)
-                              }
+                              onClick={() => openRequest(request.id)}
                               className={cn(
                                 'group cursor-pointer transition-colors hover:bg-muted/30',
                                 awaitingAck && 'bg-primary/[0.03]',
@@ -732,7 +760,7 @@ export const RequestList: React.FC<RequestListProps> = ({
                                   title="Edit"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    navigate(`/${userRole.toLowerCase()}/requests/${request.id}`);
+                                    openRequest(request.id);
                                   }}
                                 >
                                   <Edit size={15} />
@@ -795,7 +823,7 @@ export const RequestList: React.FC<RequestListProps> = ({
                   type="button"
                   onClick={() => {
                     setPendingOpen(false);
-                    navigate(`/${userRole.toLowerCase()}/requests/${request.id}`);
+                    openRequest(request.id);
                   }}
                   className="w-full flex items-center gap-3 rounded-lg border border-border px-3 py-2.5 text-left hover:bg-muted/50 transition-colors"
                 >
@@ -842,7 +870,7 @@ export const RequestList: React.FC<RequestListProps> = ({
                 className="flex-shrink-0 gap-1.5"
                 onClick={() => {
                   setPendingOpen(false);
-                  setCurrentPage(1);
+                  setPage(1, { replace: true });
                   setStatusFilter(pendingConfig.statuses[0] as StatusFilter);
                 }}
               >
