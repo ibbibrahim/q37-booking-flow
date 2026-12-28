@@ -94,6 +94,8 @@ export interface DtlBooking {
   logs: DtlLogEntry[] | null;
   programName: string;
   programId: number | null;
+  /** Program price locked in when the booking was made — later program price changes don't affect it. */
+  price: number | null;
   status: string;
   time: string | null;
   durationMinutes: number | null;
