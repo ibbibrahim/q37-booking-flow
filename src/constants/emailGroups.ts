@@ -31,6 +31,11 @@ export const EMAIL_GROUPS: EmailGroup[] = [
     email: 'QBCNewsProducers@QBC.NEWS',
   },
   {
+    id: 'qbc-programs',
+    label: 'QBC PROGRAMS',
+    email: 'QBCPrograms@QBC.NEWS',
+  },
+  {
     id: 'cameraman-team',
     label: 'CAMERAMAN TEAM',
     email: 'CameraManTeam@QBC.NEWS',
